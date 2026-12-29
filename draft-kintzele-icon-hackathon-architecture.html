@@ -1,0 +1,2292 @@
+<!DOCTYPE html>
+<html lang="en" class="Internet-Draft">
+<head>
+<meta charset="utf-8">
+<meta content="Common,Latin" name="scripts">
+<meta content="initial-scale=1.0" name="viewport">
+<title>Implementation Architecture and IETF 127 Hackathon Findings for Intervention, Control, and Observability of Networked Autonomous Agents (ICON)</title>
+<meta content="Justin D. Kintzele" name="author">
+<meta content="Anton M." name="author">
+<meta content="
+       Operators deploying autonomous software agents across vendor and administrative boundaries require interoperable, on-the-wire mechanisms to observe agent execution trajectories, enforce runtime policy constraints, and execute timely interventions without assuming agent cooperation or trusting the supervised agent to audit or restrain itself. 
+       This document synthesizes the implementation architecture and concrete engineering findings from four independent open-source prototypes exercised during the IETF 127 ICON Hackathon effort: AgentOps observability and failure diagnosis ( agentops ), structured decision and uncertainty metadata ( MARC ), the deterministic Control and Enforcement Plane ( control_plane ), and stateful reservation/rollback validation ( ietf-icon-agent-handover ). It demonstrates how these components compose cleanly across the ICON Supervisory and Enforcement Planes, clarifies what existing mechanisms (such as OpenTelemetry, OAuth/WIMSE, OPA/Cedar, NETCONF/YANG, and cooperative agent messaging protocols) already provide, documents five concrete interoperability gaps -- including distinguishing failed, unreached, and unknown authorization checks -- observed in running code, and outlines a network-operations end-to-end demo anchored on coordinated network-state and agent-state rollback for IETF 128. 
+    " name="description">
+<meta content="xml2rfc 3.35.0" name="generator">
+<meta content="ICON" name="keyword">
+<meta content="Autonomous Agents" name="keyword">
+<meta content="Observability" name="keyword">
+<meta content="Control Plane" name="keyword">
+<meta content="Runtime Intervention" name="keyword">
+<meta content="Hackathon" name="keyword">
+<meta content="MARC" name="keyword">
+<meta content="draft-kintzele-icon-hackathon-architecture-latest" name="ietf.draft">
+<!-- Generator version information:
+  xml2rfc 3.35.0
+    Python 3.14.10
+    ConfigArgParse 1.10.2
+    google-i18n-address 3.1.1
+    intervaltree 3.2.1
+    Jinja2 3.1.6
+    lxml 6.2.1
+    natsort 8.4.0
+    platformdirs 4.14.9
+    pycountry 24.6.1
+    PyYAML 6.0.4
+    requests 2.34.2
+    wcwidth 0.9.6
+-->
+<link href="draft-kintzele-icon-hackathon-architecture.xml" rel="alternate" type="application/rfc+xml">
+<link href="#copyright" rel="license">
+<style type="text/css">@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C88, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-vietnamese.woff2') format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Italic'), local('Lora-Italic'), url('https://martinthomson.github.io/rfc-css/fonts/lora-italic-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C88, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-cyrillic.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-vietnamese.woff2') format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Lora Regular'), local('Lora-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/lora-regular-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C88, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-cyrillic.woff2') format('woff2');
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-vietnamese.woff2') format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-024F, U+0259, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local('Lora Bold'), local('Lora-Bold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-bold-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Lora';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local('Lora SemiBold'), local('Lora-SemiBold'), url('https://martinthomson.github.io/rfc-css/fonts/lora-semibold-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Oxygen Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Oxygen Mono'), local('OxygenMono-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/oxygenmono-regular-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Oxygen Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local('Oxygen Mono'), local('OxygenMono-Regular'), url('https://martinthomson.github.io/rfc-css/fonts/oxygenmono-regular-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-greek.woff2') format('woff2');
+  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: italic;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-italic-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-greek.woff2') format('woff2');
+  unicode-range: U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Sofia Sans Semi Condensed';
+  font-style: normal;
+  font-weight: 1 1000;
+  src: url('https://martinthomson.github.io/rfc-css/fonts/sofiasanssemicondensed-regular-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  color-scheme: light dark;
+  --background-color: #fff;
+  --text-color: #222;
+  --title-color: #191919;
+  --link-color: #2a6496;
+  --highlight-color: #f9f9f9;
+  --line-color: #eee;
+  --pilcrow-weak: #ddd;
+  --pilcrow-strong: #bbb;
+  --small-font-size: 14.5px;
+  --font-mono: 'Oxygen Mono', monospace;
+  --font-title: "Sofia Sans Semi Condensed", sans-serif;
+  scrollbar-color: #bbb #eee;
+}
+body {
+  max-width: 600px;
+  margin: 75px auto;
+  padding: 0 5px;
+  color: var(--text-color);
+  background-color: var(--background-color);
+  font: 16px/22px "Lora", serif;
+  scroll-behavior: smooth;
+}
+
+.ears {
+  display: none;
+}
+
+/* headings */
+section {
+  clear: both;
+}
+.section-number {
+  padding-right: 0.5em;
+}
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-title);
+  font-weight: 680;
+  margin: 0.8em 0 0.3em;
+  font-size-adjust: 0.5;
+  color: var(--title-color);
+}
+h1 {
+  &#title {
+    font-size: 32px;
+    line-height: 40px;
+    clear: both;
+    margin: 1.5em 0 0.2em;
+  }
+  &#rfcnum {
+    margin: 1.5em 0 0.2em;
+    & + h1#title {
+      margin: 0.2em 0;
+    }
+  }
+}
+
+h1, h2, h3 {
+  font-size: 22px;
+  line-height: 27px;
+}
+h4, h5, h6 {
+  font-size: 20px;
+  line-height: 24px;
+}
+
+/* general structure */
+.author {
+  padding-bottom: 0.3em;
+  vertical-align: top;
+}
+#abstract+p {
+  font-size: 18px;
+  line-height: 24px;
+  & code, & samp, & tt {
+    font-size: 16px;
+    line-height: 0;
+  }
+}
+
+p {
+  padding: 0;
+  margin: 0.5em 0;
+  text-align: left;
+}
+div {
+  margin: 0;
+}
+.alignRight {
+  margin: 1em 0;
+  &.art-text {
+    background-color: var(--highlight-color);
+    border: 1px solid var(--line-color);
+    border-radius: 3px;
+    padding: 0.5em 1em 0;
+    margin-bottom: 0.5em;
+    & pre {
+      padding: 0;
+      width: auto;
+    }
+  }
+  & > *:first-child {
+    border: none;
+    margin: 0;
+    float: right;
+    clear: both;
+  }
+  & > *:nth-child(2) {
+    clear: both;
+    display: block;
+    border: none;
+  }
+}
+svg {
+  display: block;
+  /* font-family isn't space-separated, but =~ will have to do */
+  &[font-family~="monospace" i], & [font-family~="monospace" i] {
+    font-family: var(--font-mono);
+  }
+}
+.alignCenter {
+  margin: 1em 0;
+  &.art-text {
+    background-color: var(--highlight-color);
+    border: 1px solid var(--line-color);
+    border-radius: 3px;
+    padding: 0.5em 1em 0;
+    margin-bottom: 0.5em;
+    & pre {
+      padding: 0;
+      width: auto;
+    }
+  }
+  & > *:first-child {
+    border: none;
+    /* this isn't optimal, but it's an existence proof.  PrinceXML doesn't
+       support flexbox yet.
+    */
+    display: table;
+    margin: 0 auto;
+  }
+}
+
+/* lists */
+ol, ul {
+  padding: 0;
+  margin: 0 0 0.5em 2em;
+  & :is(ol, ul) {
+    margin-left: 1em;
+  }
+}
+li {
+  margin: 0 0 0.25em 0;
+}
+ul.empty, .ulEmpty {
+  list-style-type: none;
+  & li {
+    margin-top: 0.5em;
+  }
+}
+:is(ul, ol).compact, .ulCompact, .olCompact {
+  margin: 0 0 0 2em;
+  & li {
+    margin: 0;
+    & :first-child { margin-top: 0; }
+    & :last-child { margin-bottom: 0; }
+  }
+}
+
+/* definition lists */
+dl {
+  clear: left;
+  --indent: 3ch;
+  /* --indent: attr(indent ch); not supported in any browser, but we can dream */
+  &.olPercent {
+    --indent: 5ch;
+    & > dt {
+      min-width: calc(var(--indent) - 2ch);
+      float: none;
+    }
+  }
+
+  dl > dd > & {
+    margin-top: 0.5em;
+    margin-bottom: 0;
+  }
+
+  &:not(.dlNewline) > dt {
+    float: left;
+    margin-right: 2ch;
+    min-width: 8ch;
+  }
+  & > dd {
+    margin-bottom: .8em;
+    margin-left: var(--indent) !important; /* stupid element overrides */
+    min-height: 2ex;
+  }
+}
+:is(dl.compact, .dlCompact) > dd {
+  margin-bottom: 0;
+  & > :is(:first-child, .break:first-child + *) {
+    margin-top: 0;
+  }
+  & > :is(:last-child) {
+    margin-bottom: 0;
+  }
+}
+:is(dd, span).break {
+  display: none;
+}
+
+/* links */
+a {
+  text-decoration: none;
+  &[href] {
+    color: var(--link-color);
+    &:hover { text-decoration: underline; }
+    &.selfRef {
+      color: var(--text-color);
+      &:hover {
+        text-decoration: none;
+        background-color: var(--highlight-color);
+      }
+    }
+  }
+}
+.iref + a[href].internal {
+  color: var(--text-color);
+}
+a.xref:is(.cite, .auto), :is(#status-of-memo, #copyright) a {
+  white-space: nowrap;
+}
+
+/* Figures */
+tt, code, pre {
+  background-color: var(--highlight-color);
+  font: 14px/22px var(--font-mono);
+}
+tt, code {
+  /* changing the font for inline elements leads to different ascender
+     and descender heights; as we want to retain baseline alignment,
+     remove leading to avoid altering the final height of lines
+     note: this fails if these blocks take an entire line,
+     a different solution would be great */
+  line-height: 0;
+}
+:is(h1, h2, h3, h4, h5, h6) :is(tt, code) {
+  font-size: 84%;
+}
+pre {
+  border: 1px solid var(--line-color);
+  font-size: 13.5px;
+  line-height: 16px;
+  letter-spacing: -0.2px;
+  margin: 5px;
+  padding: 5px;
+}
+img {
+  max-width: 100%;
+}
+figure {
+  margin: 0.5em 0;
+  padding: 0;
+  & blockquote {
+    margin: 0.8em 0.4em 0.4em;
+  }
+}
+figcaption, caption {
+  font-style: italic;
+  margin: 0.5em 1.5em;
+  text-align: left;
+  caption-side: bottom;
+}
+@media screen {
+  /* Auto-collapse boilerplate. */
+  :is(#status-of-memo, #copyright) {
+    & p {
+      margin: -2px 0;
+      max-height: 0;
+      transition: max-height 2s ease, margin 0.5s ease 0.5s;
+      overflow: hidden;
+    }
+    &:hover p,
+    & h2:target ~ p {
+      margin: 0.5em 0;
+      max-height: 500px;
+      overflow: auto;
+    }
+  }
+  pre, svg {
+    display: inline-block;
+    /* In the horizontal direction, sometimes people make over-sized figures.
+       Scrollbars for those is therefore necessary: auto adds them as necessary..
+       In the vertical direction, the line-height can combine with the font
+       asender/descender height to produce scrollbars: hidden avoids that. */
+    overflow: auto hidden;
+  }
+  pre {
+    max-width: 100%;
+    width: calc(100% - 22px - 1em);
+  }
+  svg {
+    max-width: calc(100% - 22px - 1em);
+  }
+  figure pre {
+    display: block;
+    width: calc(100% - 25px);
+  }
+  :is(pre, svg) + .pilcrow {
+    display: inline-block;
+    vertical-align: text-bottom;
+    padding-bottom: 8px;
+  }
+}
+
+/* aside, blockquote */
+aside, blockquote {
+  margin-left: 0;
+  padding: 0 2em;
+  font-style: italic;
+}
+blockquote {
+  margin: 1em 0;
+  border-left: 2px var(--pilcrow-strong) solid;
+}
+cite {
+  display: block;
+  text-align: right;
+  font-style: italic;
+}
+
+/* tables */
+table {
+  width: auto;
+  max-width: 100%;
+  margin: 0 0 1em;
+  border-collapse: collapse;
+  &.right { margin-left: auto; }
+  &.center { margin-left: auto; margin-right: auto; }
+  &.left { margin-right: auto; }
+  & .text-left { text-align: left; }
+  & .text-center { text-align: center; }
+  & .text-right { text-align: right; }
+  & caption {
+    margin: 0;
+    padding: 3px 0 3px 1em;
+  }
+  & p { margin: 0; }
+}
+
+thead, tbody {
+  border: 1px solid var(--line-color);
+}
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 5px 10px;
+}
+th {
+  background-color: var(--line-color);
+}
+:is(tr:nth-child(2n), thead+tbody > tr:nth-child(2n+1)) > td {
+  background-color: var(--background-color);
+}
+:is(tr:nth-child(2n+1), thead+tbody > tr:nth-child(2n)) > td {
+  background-color: var(--highlight-color);
+}
+
+/* pilcrow */
+a.pilcrow {
+  margin-left: 3px;
+  opacity: 0.2;
+  user-select: none;
+  &[href] {
+    color: var(--pilcrow-weak);
+    &:hover { text-decoration: none; }
+  }
+  @media not print {
+    :hover > &, &:focus {
+      opacity: 1;
+    }
+    &[href]:hover {
+      color: var(--pilcrow-strong);
+      background-color: transparent;
+    }
+  }
+  @media print {
+    display: none;
+  }
+}
+
+/* misc */
+hr {
+  border: 0;
+  border-top: 1px solid var(--line-color);
+}
+.bcp14 {
+  font-variant: small-caps;
+  font-weight: 600;
+  font-size: var(--small-font-size);
+}
+.role {
+  font-variant: all-small-caps;
+}
+sub, sup {
+  line-height: 1;
+  font-size: 80%;
+}
+
+/* info block */
+#identifiers {
+  margin: 0;
+  font-size: var(--small-font-size);
+  line-height: 18px;
+  --identifier-width: 15ch;
+  & dt {
+    width: var(--identifier-width);
+    min-width: var(--identifier-width);
+    clear: left;
+    float: left;
+    text-align: right;
+    margin-right: 1ch;
+  }
+  & dd {
+    margin: 0;
+    margin-left: calc(1em + var(--identifier-width)) !important;
+    min-width: 5em;
+  }
+  & .authors {
+    & .author {
+      display: inline-block;
+      margin-right: 1.5em;
+    }
+    & .org {
+      font-style: italic;
+    }
+  }
+}
+
+/* The prepared/rendered info at the very bottom of the page */
+.docInfo {
+  color: #999;
+  font-size: 0.9em;
+  font-style: italic;
+  margin-top: 2em;
+  & .prepared {
+    float: right;
+  }
+}
+
+/* table of contents */
+#toc {
+  padding: 0.75em 0 2em 0;
+  margin-bottom: 1em;
+
+  & nav {
+    & ul {
+      margin: 0 0.5em 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    & li {
+      line-height: 1.3em;
+      margin: 2px 0;
+      padding-left: 1.2em;
+      text-indent: -1.2em;
+    }
+  }
+  & a.xref {
+    white-space: normal;
+  }
+}
+
+.references {
+  & > dt {
+    text-align: right;
+    font-weight: bold;
+    min-width: 10ch;
+    margin-right: 1.5ch;
+    &:target::before {
+      content: "⇒";
+      margin: 0 10px 0 -25px;
+    }
+  }
+  & > dd {
+    margin-left: 12ch !important;
+    overflow: visible;
+    & .refInstance {
+      margin-bottom: 0.8em;
+    }
+    & .ascii {
+      margin-bottom: 0.25em;
+    }
+  }
+}
+
+#rfc\.index\.index + ul {
+  margin-left: 0;
+}
+
+/* authors */
+address.vcard {
+  font-style: normal;
+  max-width: 20em;
+  margin: 1em auto 1em 0;
+
+  & .nameRole {
+    font-weight: 700;
+    margin-left: 0;
+  }
+  & .label {
+    margin: 0.5em 0;
+  }
+  & .type {
+    display: none;
+  }
+  & .alternative-contact {
+    margin: 0.5em 0 0.25em 0;
+  }
+  & .non-ascii {
+    margin: 0 0 0 2em;
+  }
+  & div.left {
+    text-align: left;
+  }
+  & div.right {
+    text-align: right;
+  }
+}
+
+hr.addr {
+  border-top: 1px dashed;
+  margin: 0;
+  color: #ddd;
+  max-width: calc(100% - 16px);
+}
+@media (min-width: 500px) {
+  #authors-addresses {
+    & > section {
+      column-count: 2;
+      column-gap: 20px;
+    }
+    & > section > h2 {
+      column-span: all;
+    }
+    /* hack for break-inside: avoid-column */
+    & address {
+      display: inline-block;
+      break-inside: avoid-column;
+    }
+  }
+}
+
+/* Comments */
+.rfcEditorRemove {
+  & p:first-of-type {
+    font-style: italic;
+  }
+}
+.cref {
+  background-color: rgba(249, 232, 105, 0.3);
+  padding: 2px 4px;
+}
+.crefSource {
+  font-style: italic;
+}
+
+@media screen {
+  #toc {
+    & nav {
+      font-family: var(--font-title);
+      font-weight: 360;
+      & > ul { margin-bottom: 2em; }
+      & ul {
+        margin: 0 0 0 4px;
+        & :is(p, li) {
+          margin: 2px 0;
+        }
+      }
+    }
+    & a.toplink {
+      float: right;
+    }
+  }
+}
+@media not screen {
+  #toc a.toplink {
+    display: none;
+  }
+}
+
+
+/* TOC layout for smaller screens */
+@media screen and (max-width: 929px) {
+  #toc {
+    position: fixed;
+    z-index: 2;
+    top: 0;
+    right: 0;
+    padding: 1px 0 0 0;
+    margin: 0;
+    border-bottom: 1px solid #ccc;
+    opacity: 0.6;
+    & h2 {
+      margin: 0;
+      padding: 2px 0 2px 6px;
+      padding-right: 1em;
+      font-size: 18px;
+      line-height: 24px;
+      min-width: 190px;
+      text-align: right;
+      background-color: #444;
+      color: white;
+      cursor: pointer;
+      &::before { /* css hamburger */
+        float: right;
+        position: relative;
+        width: 1em;
+        height: 1px;
+        left: -164px;
+        margin: 8px 0 0 0;
+        background: white none repeat scroll 0 0;
+        box-shadow: 0 4px 0 0 white, 0 8px 0 0 white;
+        content: "";
+      }
+    }
+    & nav {
+      display: none;
+      background-color: var(--background-color);
+      padding: 0.5em 1em 1em;
+      overflow: auto;
+      overscroll-behavior: contain;
+      height: calc(100vh - 48px);
+      border-left: 1px solid #ddd;
+    }
+    &.active {
+      opacity: 1;
+      & nav { display: block; }
+    }
+    /* Make the collapsed ToC header render white on gray also when it's a link */
+    & h2 a,
+    & h2 a:is(:link, :focus, :hover),
+    & a.toplink,
+    & a.toplink:hover {
+      color: white;
+      background-color: #444;
+      text-decoration: none;
+    }
+    & a.toplink {
+      margin: 2px 0.5em 0;
+    }
+  }
+}
+
+/* TOC layout for wide screens */
+@media screen and (min-width: 930px) {
+  body {
+    padding-right: 360px;
+    padding-right: calc(min(180px + 20%, 500px));
+  }
+  #toc {
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    right: calc(50vw - 480px);
+    width: 312px;
+    margin: 0;
+    padding: 0;
+    z-index: 1;
+    & h2 {
+      margin: 0;
+      padding: 0.25em 1em 1em 0;
+    }
+    & nav {
+      display: block;
+      height: calc(90vh - 84px);
+      bottom: 0;
+      padding: 0.5em 0 2em;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+    & a.toplink {
+      margin: 8px 0.5em 0;
+    }
+  }
+  img { /* future proofing */
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+/* pagination */
+@media print {
+  body {
+    width: 100%;
+  }
+  p {
+    orphans: 3;
+    widows: 3;
+  }
+  #n-copyright-notice {
+    border-bottom: none;
+  }
+  #toc {
+    page-break-before: always;
+    border-top: none;
+    padding-top: 0;
+  }
+  #n-introduction {
+    page-break-before: always;
+  }
+  figure, pre, .vcard {
+    page-break-inside: avoid;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    page-break-after: avoid;
+  }
+  :is(h2, h3, h4, h5, h6)+*, dd {
+    page-break-before: avoid;
+  }
+  pre {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    font-size: 10pt;
+  }
+  table {
+    border: 1px solid #ddd;
+  }
+  td {
+    border-top: 1px solid #ddd;
+  }
+}
+
+@page :first {
+  padding-top: 0;
+  @top-left {
+    content: normal;
+    border: none;
+  }
+  @top-center {
+    content: normal;
+    border: none;
+  }
+  @top-right {
+    content: normal;
+    border: none;
+  }
+}
+
+@page {
+  size: A4;
+  margin-bottom: 45mm;
+  padding-top: 20px;
+}
+
+/* Dark mode. */
+@media (prefers-color-scheme: dark) {
+:root {
+  --background-color: #121212;
+  --text-color: #f0f0f0;
+  --title-color: #fff;
+  --link-color: #4da4f0;
+  --highlight-color: #282828;
+  --line-color: #444;
+  --pilcrow-weak: #444;
+  --pilcrow-strong: #666;
+  scrollbar-color: #777 #333;
+}
+}
+
+/* SVG Trick: a prefix match works because only black and white are allowed */
+svg {
+  & :is([stroke="black"], [stroke^="#000"]) {
+    stroke: var(--text-color);
+  }
+  & :is([stroke="white"], [stroke^="#fff"]) {
+    stroke: var(--background-color);
+  }
+  & :is([fill="black"], [fill^="#000"], :not([fill], [fill] *)) {
+    fill: var(--text-color);
+  }
+  & :is([fill="white"], [fill^="#fff"]) {
+    fill: var(--background-color);
+  }
+}
+</style>
+
+</head>
+<body class="xml2rfc">
+<table class="ears">
+<thead><tr>
+<td class="left">Internet-Draft</td>
+<td class="center">ICON Hackathon Architecture</td>
+<td class="right">December 2026</td>
+</tr></thead>
+<tfoot><tr>
+<td class="left">Kintzele &amp; M.</td>
+<td class="center">Expires 2 July 2027</td>
+<td class="right">[Page]</td>
+</tr></tfoot>
+</table>
+<div id="external-metadata" class="document-information"></div>
+<div id="internal-metadata" class="document-information">
+<dl id="identifiers">
+<dt class="label-workgroup">Workgroup:</dt>
+<dd class="workgroup">Network Working Group</dd>
+<dt class="label-internet-draft">Internet-Draft:</dt>
+<dd class="internet-draft">draft-kintzele-icon-hackathon-architecture-latest</dd>
+<dt class="label-published">Published:</dt>
+<dd class="published">
+<time datetime="2026-12-29" class="published">29 December 2026</time>
+    </dd>
+<dt class="label-intended-status">Intended Status:</dt>
+<dd class="intended-status">Informational</dd>
+<dt class="label-expires">Expires:</dt>
+<dd class="expires"><time datetime="2027-07-02">2 July 2027</time></dd>
+<dt class="label-authors">Authors:</dt>
+<dd class="authors">
+<div class="author">
+      <div class="author-name">J. D. Kintzele</div>
+<div class="org">J Diesel NY, LLC</div>
+</div>
+<div class="author">
+      <div class="author-name">A. M.</div>
+<div class="org">Independent</div>
+</div>
+</dd>
+</dl>
+</div>
+<h1 id="title">Implementation Architecture and IETF 127 Hackathon Findings for Intervention, Control, and Observability of Networked Autonomous Agents (ICON)</h1>
+<section id="section-abstract">
+      <h2 id="abstract"><a href="#abstract" class="selfRef">Abstract</a></h2>
+<p id="section-abstract-1">Operators deploying autonomous software agents across vendor and administrative boundaries require interoperable, on-the-wire mechanisms to observe agent execution trajectories, enforce runtime policy constraints, and execute timely interventions without assuming agent cooperation or trusting the supervised agent to audit or restrain itself.<a href="#section-abstract-1" class="pilcrow">¶</a></p>
+<p id="section-abstract-2">This document synthesizes the implementation architecture and concrete engineering findings from four independent open-source prototypes exercised during the IETF 127 ICON Hackathon effort: AgentOps observability and failure diagnosis (<code>agentops</code>), structured decision and uncertainty metadata (<code>MARC</code>), the deterministic Control and Enforcement Plane (<code>control_plane</code>), and stateful reservation/rollback validation (<code>ietf-icon-agent-handover</code>). It demonstrates how these components compose cleanly across the ICON Supervisory and Enforcement Planes, clarifies what existing mechanisms (such as OpenTelemetry, OAuth/WIMSE, OPA/Cedar, NETCONF/YANG, and cooperative agent messaging protocols) already provide, documents five concrete interoperability gaps -- including distinguishing failed, unreached, and unknown authorization checks -- observed in running code, and outlines a network-operations end-to-end demo anchored on coordinated network-state and agent-state rollback for IETF 128.<a href="#section-abstract-2" class="pilcrow">¶</a></p>
+</section>
+<div id="status-of-memo">
+<section id="section-boilerplate.1">
+        <h2 id="name-status-of-this-memo">
+<a href="#name-status-of-this-memo" class="section-name selfRef">Status of This Memo</a>
+        </h2>
+<p id="section-boilerplate.1-1">
+        This Internet-Draft is submitted in full conformance with the
+        provisions of BCP 78 and BCP 79.<a href="#section-boilerplate.1-1" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-2">
+        Internet-Drafts are working documents of the Internet Engineering Task
+        Force (IETF). Note that other groups may also distribute working
+        documents as Internet-Drafts. The list of current Internet-Drafts is
+        at <span><a href="https://datatracker.ietf.org/drafts/current/">https://datatracker.ietf.org/drafts/current/</a></span>.<a href="#section-boilerplate.1-2" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-3">
+        Internet-Drafts are draft documents valid for a maximum of six months
+        and may be updated, replaced, or obsoleted by other documents at any
+        time. It is inappropriate to use Internet-Drafts as reference
+        material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-4">
+        This Internet-Draft will expire on 2 July 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="copyright">
+<section id="section-boilerplate.2">
+        <h2 id="name-copyright-notice">
+<a href="#name-copyright-notice" class="section-name selfRef">Copyright Notice</a>
+        </h2>
+<p id="section-boilerplate.2-1">
+            Copyright (c) 2026 IETF Trust and the persons identified as the
+            document authors. All rights reserved.<a href="#section-boilerplate.2-1" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.2-2">
+            This document is subject to BCP 78 and the IETF Trust's Legal
+            Provisions Relating to IETF Documents
+            (<span><a href="https://trustee.ietf.org/license-info">https://trustee.ietf.org/license-info</a></span>) in effect on the date of
+            publication of this document. Please review these documents
+            carefully, as they describe your rights and restrictions with
+            respect to this document. Code Components extracted from this
+            document must include Revised BSD License text as described in
+            Section 4.e of the Trust Legal Provisions and are provided without
+            warranty as described in the Revised BSD License.<a href="#section-boilerplate.2-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="toc">
+<section id="section-toc.1">
+        <a href="#" onclick="scroll(0,0)" class="toplink">▲</a><h2 id="name-table-of-contents">
+<a href="#name-table-of-contents" class="section-name selfRef">Table of Contents</a>
+        </h2>
+<nav class="toc"><ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1">
+            <p id="section-toc.1-1.1.1" class="keepWithNext"><a href="#section-1" class="auto internal xref">1</a>.  <a href="#name-introduction" class="internal xref">Introduction</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1.2.1">
+                <p id="section-toc.1-1.1.2.1.1" class="keepWithNext"><a href="#section-1.1" class="auto internal xref">1.1</a>.  <a href="#name-conventions-and-terminology" class="internal xref">Conventions and Terminology</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.2">
+            <p id="section-toc.1-1.2.1"><a href="#section-2" class="auto internal xref">2</a>.  <a href="#name-reference-implementation-ar" class="internal xref">Reference Implementation Architecture</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.2.2.1">
+                <p id="section-toc.1-1.2.2.1.1" class="keepWithNext"><a href="#section-2.1" class="auto internal xref">2.1</a>.  <a href="#name-architectural-invariants-va" class="internal xref">Architectural Invariants Validated in Code</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3">
+            <p id="section-toc.1-1.3.1"><a href="#section-3" class="auto internal xref">3</a>.  <a href="#name-hackathon-prototype-profile" class="internal xref">Hackathon Prototype Profiles and Evidence Summary</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.1">
+                <p id="section-toc.1-1.3.2.1.1"><a href="#section-3.1" class="auto internal xref">3.1</a>.  <a href="#name-agentops-observability-and-" class="internal xref">AgentOps Observability and Failure Diagnosis (<code>agentops</code>, PR #9)</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.2">
+                <p id="section-toc.1-1.3.2.2.1"><a href="#section-3.2" class="auto internal xref">3.2</a>.  <a href="#name-decision-and-uncertainty-me" class="internal xref">Decision and Uncertainty Metadata (<code>MARC</code>, <code>draft-c4tz-marc</code>)</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.2.2.1">
+                    <p id="section-toc.1-1.3.2.2.2.1.1"><a href="#section-3.2.1" class="auto internal xref">3.2.1</a>.  <a href="#name-interpreting-a-proposed-rem" class="internal xref">Interpreting a Proposed Remedy</a></p>
+</li>
+                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.2.2.2">
+                    <p id="section-toc.1-1.3.2.2.2.2.1"><a href="#section-3.2.2" class="auto internal xref">3.2.2</a>.  <a href="#name-correlation-time-and-confid" class="internal xref">Correlation, Time, and Confidence</a></p>
+</li>
+                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.2.2.3">
+                    <p id="section-toc.1-1.3.2.2.2.3.1"><a href="#section-3.2.3" class="auto internal xref">3.2.3</a>.  <a href="#name-disclosure-to-a-receiver" class="internal xref">Disclosure to a Receiver</a></p>
+</li>
+                </ul>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.3">
+                <p id="section-toc.1-1.3.2.3.1"><a href="#section-3.3" class="auto internal xref">3.3</a>.  <a href="#name-deterministic-control-and-e" class="internal xref">Deterministic Control and Enforcement Plane (<code>control_plane</code>, PR #10 and PR #12)</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3.2.4">
+                <p id="section-toc.1-1.3.2.4.1"><a href="#section-3.4" class="auto internal xref">3.4</a>.  <a href="#name-generic-state-machine-valid" class="internal xref">Generic State-Machine Validation: Pause vs. Rollback (<code>ietf-icon-agent-handover</code>, PR #11)</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4">
+            <p id="section-toc.1-1.4.1"><a href="#section-4" class="auto internal xref">4</a>.  <a href="#name-cross-prototype-interoperab" class="internal xref">Cross-Prototype Interoperability Verification</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.1">
+                <p id="section-toc.1-1.4.2.1.1"><a href="#section-4.1" class="auto internal xref">4.1</a>.  <a href="#name-two-decisions-with-the-same" class="internal xref">Two Decisions with the Same Declared Action</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.2">
+                <p id="section-toc.1-1.4.2.2.1"><a href="#section-4.2" class="auto internal xref">4.2</a>.  <a href="#name-which-checks-ran" class="internal xref">Which Checks Ran?</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.3">
+                <p id="section-toc.1-1.4.2.3.1"><a href="#section-4.3" class="auto internal xref">4.3</a>.  <a href="#name-proposed-ietf-128-end-to-en" class="internal xref">Proposed IETF 128 End-to-End Network Operations Demo</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5">
+            <p id="section-toc.1-1.5.1"><a href="#section-5" class="auto internal xref">5</a>.  <a href="#name-what-existing-mechanisms-al" class="internal xref">What Existing Mechanisms Already Provide</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6">
+            <p id="section-toc.1-1.6.1"><a href="#section-6" class="auto internal xref">6</a>.  <a href="#name-demonstrated-interoperabili" class="internal xref">Demonstrated Interoperability Gaps From Running Code</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.1">
+                <p id="section-toc.1-1.6.2.1.1"><a href="#section-6.1" class="auto internal xref">6.1</a>.  <a href="#name-gap-1-correlation-vs-non-ag" class="internal xref">Gap 1: Correlation vs. Non-Agent-Editable Supervisory Evidence and Per-Check Execution Status</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.2">
+                <p id="section-toc.1-1.6.2.2.1"><a href="#section-6.2" class="auto internal xref">6.2</a>.  <a href="#name-gap-2-valid-credentials-vs-" class="internal xref">Gap 2: Valid Credentials vs. Exact-Action Binding, Non-Cooperative Posture, and Control Channel Security</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.3">
+                <p id="section-toc.1-1.6.2.3.1"><a href="#section-6.3" class="auto internal xref">6.3</a>.  <a href="#name-gap-3-asynchronous-interven" class="internal xref">Gap 3: Asynchronous Intervention Staleness, Multi-Component Scope &amp; Guarantees, and Inconclusive Verdicts</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.4">
+                <p id="section-toc.1-1.6.2.4.1"><a href="#section-6.4" class="auto internal xref">6.4</a>.  <a href="#name-gap-4-execution-state-resto" class="internal xref">Gap 4: Execution-State Restoration vs. Domain Compensating Actions</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6.2.5">
+                <p id="section-toc.1-1.6.2.5.1"><a href="#section-6.5" class="auto internal xref">6.5</a>.  <a href="#name-gap-5-cross-implementation-" class="internal xref">Gap 5: Cross-Implementation Runtime Seam Gaps (Async Causality, Missing Evidence, Restart Safety &amp; Anchored Time)</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7">
+            <p id="section-toc.1-1.7.1"><a href="#section-7" class="auto internal xref">7</a>.  <a href="#name-reusability-boundary-and-ma" class="internal xref">Reusability Boundary and Mapping to ICON Charter Deliverables</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.1">
+                <p id="section-toc.1-1.7.2.1.1"><a href="#section-7.1" class="auto internal xref">7.1</a>.  <a href="#name-explicit-reusability-bounda" class="internal xref">Explicit Reusability Boundary</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2">
+                <p id="section-toc.1-1.7.2.2.1"><a href="#section-7.2" class="auto internal xref">7.2</a>.  <a href="#name-mapping-hackathon-implement" class="internal xref">Mapping Hackathon Implementations to Proposed ICON Charter Deliverables</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2.2.1">
+                    <p id="section-toc.1-1.7.2.2.2.1.1"><a href="#section-7.2.1" class="auto internal xref">7.2.1</a>.  <a href="#name-deliverable-1-architecture-" class="internal xref">Deliverable 1: Architecture (Scope 1)</a></p>
+</li>
+                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2.2.2">
+                    <p id="section-toc.1-1.7.2.2.2.2.1"><a href="#section-7.2.2" class="auto internal xref">7.2.2</a>.  <a href="#name-deliverable-2-agent-observa" class="internal xref">Deliverable 2: Agent Observability Data Model (Scope 2)</a></p>
+</li>
+                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2.2.3">
+                    <p id="section-toc.1-1.7.2.2.2.3.1"><a href="#section-7.2.3" class="auto internal xref">7.2.3</a>.  <a href="#name-deliverable-3-agent-control" class="internal xref">Deliverable 3: Agent Control and Runtime Intervention Protocol (Scopes 3 and 4)</a></p>
+</li>
+                  <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2.2.4">
+                    <p id="section-toc.1-1.7.2.2.2.4.1"><a href="#section-7.2.4" class="auto internal xref">7.2.4</a>.  <a href="#name-deliverable-4-operational-p" class="internal xref">Deliverable 4: Operational, Privacy, and Security Considerations</a></p>
+</li>
+                </ul>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8">
+            <p id="section-toc.1-1.8.1"><a href="#section-8" class="auto internal xref">8</a>.  <a href="#name-security-privacy-and-operat" class="internal xref">Security, Privacy, and Operational Considerations</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9">
+            <p id="section-toc.1-1.9.1"><a href="#section-9" class="auto internal xref">9</a>.  <a href="#name-iana-considerations" class="internal xref">IANA Considerations</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.10">
+            <p id="section-toc.1-1.10.1"><a href="#section-10" class="auto internal xref">10</a>. <a href="#name-references" class="internal xref">References</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.10.2.1">
+                <p id="section-toc.1-1.10.2.1.1"><a href="#section-10.1" class="auto internal xref">10.1</a>.  <a href="#name-normative-references" class="internal xref">Normative References</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.10.2.2">
+                <p id="section-toc.1-1.10.2.2.1"><a href="#section-10.2" class="auto internal xref">10.2</a>.  <a href="#name-informative-references" class="internal xref">Informative References</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.11">
+            <p id="section-toc.1-1.11.1"><a href="#appendix-A" class="auto internal xref">Appendix A</a>.  <a href="#name-mapping-to-icon-bof-agenda-" class="internal xref">Mapping to ICON BoF Agenda (<code>Hackathon Findings</code> Slot)</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.12">
+            <p id="section-toc.1-1.12.1"><a href="#appendix-B" class="auto internal xref">Appendix B</a>.  <a href="#name-verified-hackathon-code-and" class="internal xref">Verified Hackathon Code and Fixture References</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.13">
+            <p id="section-toc.1-1.13.1"><a href="#appendix-C" class="auto internal xref"></a><a href="#name-acknowledgments" class="internal xref">Acknowledgments</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.14">
+            <p id="section-toc.1-1.14.1"><a href="#appendix-D" class="auto internal xref"></a><a href="#name-authors-addresses" class="internal xref">Authors' Addresses</a></p>
+</li>
+        </ul>
+</nav>
+</section>
+</div>
+<div id="introduction">
+<section id="section-1">
+      <h2 id="name-introduction">
+<a href="#section-1" class="section-number selfRef">1. </a><a href="#name-introduction" class="section-name selfRef">Introduction</a>
+      </h2>
+<p id="section-1-1"><strong>Working Draft Note (To Be Removed Before Publication):</strong> <em>Editor's Copy (<code>v0.6</code>, 2026-12-29) prepared by co-authors Justin D. Kintzele and Anton M. for ICON BoF proponent review ahead of the Tuesday, January 5, 2027 planning call (<code>bofreq-wu-icon</code>). Uses Martin Thomson's <code>i-d-template</code>, integrates Anton M.'s MARC contributions and Case 4 replay proof, syncs with Qin Wu's ICON Charter updates (PRs #37/#38/#39/#41/#42), reframes <code>ietf-icon-agent-handover</code> explicitly as generic state-machine validation (<code>I1</code> pause vs. <code>I2</code> checkpoint restore), and anchors the IETF 128 end-to-end demo on a network-operations effector (YANG/NETCONF or BGP/ACL remediation with lost-ACK rollback reconciliation) per Section 3.1.2 of <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span>.</em><a href="#section-1-1" class="pilcrow">¶</a></p>
+<p id="section-1-2">Autonomous software agents increasingly construct and execute multi-step operational workflows spanning heterogeneous, multi-vendor environments. In managed operational infrastructure -- most notably network operations, security operations, and cloud/AI serving environments -- multi-vendor tooling, strict reliability requirements, and clear operator accountability make static pre-deployment guardrails (such as input/output prompt filtering or one-time session authentication) insufficient once an agent operates over long-running, asynchronous workflows where external system state can drift, tool executions can fail partially, delegated authority can narrow mid-flight, or a misconfigured or compromised agent may ignore cooperative controls.<a href="#section-1-2" class="pilcrow">¶</a></p>
+<p id="section-1-3">Single-vendor SDKs and point-to-point adapters do not solve governance across multi-vendor deployments where distinct organizations or administrative domains deploy independently developed agents against shared infrastructure and heterogeneous gateways. Without standardized on-the-wire interoperability, every pairing of agent runtime, supervisory controller, and enforcement gateway requires custom integration, breaking consistent policy enforcement, correlated audit trails, and deterministic runtime intervention.<a href="#section-1-3" class="pilcrow">¶</a></p>
+<p id="section-1-4">The proposed Intervention, Control, and Observability for Networked Autonomous Agents (ICON) effort (<code>bofreq-wu-icon</code>) aims to define modular, on-the-wire supervisory architecture, privacy-preserving observability data models, dynamic policy control mechanisms, and runtime intervention semantics across trust and management boundaries. While representative operational use cases drawn from network operations, security operations, and cloud/AI infrastructure management motivate requirements and validate interoperability, the resulting supervisory primitives are intentionally application-neutral.<a href="#section-1-4" class="pilcrow">¶</a></p>
+<p id="section-1-5">Rather than designing protocol machinery solely on paper, ICON proponents built and exercised four independent, zero-dependency open-source prototypes around the IETF 127 Hackathon:<a href="#section-1-5" class="pilcrow">¶</a></p>
+<ol start="1" type="1" class="normal type-1" id="section-1-6">
+<li id="section-1-6.1">
+          <p id="section-1-6.1.1"><strong>AgentOps Observability and Failure Diagnosis (<code>agentops</code>)</strong>: Normalized execution event recording, monotonic prefix-only anomaly detection, retrospective root-cause attribution, and proposal-only intervention signaling (mapped to <span>[<a href="#I-D.pei-opsawg-agentops-observability" class="cite xref">I-D.pei-opsawg-agentops-observability</a>]</span>).<a href="#section-1-6.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li id="section-1-6.2">
+          <p id="section-1-6.2.1"><strong>Agent Control and Uncertainty Metadata (<code>MARC</code>)</strong>: Structured, machine-readable producer assertions per bounded decision point capturing capability, multi-axis uncertainty, remediability, disclosure hygiene, and selected action (<span>[<a href="#I-D.c4tz-marc" class="cite xref">I-D.c4tz-marc</a>]</span>).<a href="#section-1-6.2.1" class="pilcrow">¶</a></p>
+</li>
+        <li id="section-1-6.3">
+          <p id="section-1-6.3.1"><strong>Control and Enforcement Plane (<code>control_plane</code>)</strong>: A zero-LLM deterministic admission gate enforcing five-tuple exact-action binding over network-operations verbs (<code>QUERY_NEIGHBOR</code>, <code>APPLY_RATE_LIMIT</code>, <code>APPLY_ACL</code>), consequence-tier quorums, monotonic session collapse (<code>TriggerLockGate</code>), deterministic CBOR/Ed25519 receipts (<code>Receipt-v1</code>), and cross-project MARC supervisory lifecycle verification.<a href="#section-1-6.3.1" class="pilcrow">¶</a></p>
+</li>
+        <li id="section-1-6.4">
+          <p id="section-1-6.4.1"><strong>Asynchronous Reservation and Rollback State-Machine Validation (<code>ietf-icon-agent-handover</code>)</strong>: A stateful simulation prototype exercising pre-execution policy admission (<code>allow</code>, <code>refuse</code>, <code>needs_approval</code>) separately from runtime operator intervention (<code>I1</code> pause, <code>I2</code> checkpoint restore releasing an unacknowledged reservation, and <code>I3</code> plan correction). Cited in this document as generic state-machine validation of asynchronous pause versus rollback mechanics rather than as a core network-operations workload.<a href="#section-1-6.4.1" class="pilcrow">¶</a></p>
+</li>
+      </ol>
+<p id="section-1-7">This document fulfills three objectives for the ICON BoF (<code>bofreq-wu-icon</code>):<a href="#section-1-7" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-1-8.1">
+          <p id="section-1-8.1.1"><strong>Architectural Synthesis:</strong> Show how independent observation, uncertainty telemetry, deterministic enforcement, and stateful actuation/intervention prototypes compose across trust and management boundaries without duplicating responsibilities.<a href="#section-1-8.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-1-8.2">
+          <p id="section-1-8.2.1"><strong>Evidence-Based Gap Analysis:</strong> Separate what existing IETF and open-source mechanisms already solve from the specific on-the-wire interoperability gaps exposed when connecting running code across independently authored implementations.<a href="#section-1-8.2.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-1-8.3">
+          <p id="section-1-8.3.1"><strong>IETF 128 Network Operations Alignment:</strong> Define how these four components anchor onto a core network-operations effector (YANG/NETCONF or BGP/ACL remediation with coordinated network-state and agent-state rollback per <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span> Section 3.1.2) for end-to-end validation in the IETF OPS Area.<a href="#section-1-8.3.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
+<div id="conventions-and-terminology">
+<section id="section-1.1">
+        <h3 id="name-conventions-and-terminology">
+<a href="#section-1.1" class="section-number selfRef">1.1. </a><a href="#name-conventions-and-terminology" class="section-name selfRef">Conventions and Terminology</a>
+        </h3>
+<p id="section-1.1-1">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>", "<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">NOT RECOMMENDED</span>",
+"<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this document are to be interpreted as
+described in BCP 14 <span>[<a href="#RFC2119" class="cite xref">RFC2119</a>]</span> <span>[<a href="#RFC8174" class="cite xref">RFC8174</a>]</span> when, and only when, they
+appear in all capitals, as shown here.<a href="#section-1.1-1" class="pilcrow">¶</a></p>
+<p id="section-1.1-2">This document uses terminology from <span>[<a href="#I-D.mcw-opsawg-icon-requirements" class="cite xref">I-D.mcw-opsawg-icon-requirements</a>]</span> and clarifies seven operational distinctions proven essential in Hackathon code:<a href="#section-1.1-2" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-1.1-3.1">
+            <p id="section-1.1-3.1.1"><strong>Observation Record:</strong> An externally collected or normalized record of an agent event, tool invocation, or timing/resource measurement. An Observation Record reports <em>what happened</em>; it does not confer authorization.<a href="#section-1.1-3.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-1.1-3.2">
+            <p id="section-1.1-3.2.1"><strong>Decision / Uncertainty Assertion (e.g., MARC-Core):</strong> A producer-emitted, machine-readable claim about the agent's confidence, uncertainty sources, and proposed action at a specific <code>decision_id</code>. A Decision Assertion is <em>telemetry</em>, never enforceable authority.<a href="#section-1.1-3.2.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-1.1-3.3">
+            <p id="section-1.1-3.3.1"><strong>Exact-Action Receipt (<code>Receipt-v1</code>):</strong> A cryptographically bound authorization artifact emitted by a policy authority binding a specific principal, target URI, verb, payload digest, consequence tier, and bounded freshness/nonce window.<a href="#section-1.1-3.3.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-1.1-3.4">
+            <p id="section-1.1-3.4.1"><strong>Check Execution Status:</strong> A per-check observability distinction separating checks that ran and <strong>passed</strong>, ran and <strong>failed</strong>, were short-circuited and <strong>not reached</strong>, or remain <strong>unknown</strong> to a downstream collector that lacks replay or step-level records.<a href="#section-1.1-3.4.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-1.1-3.5">
+            <p id="section-1.1-3.5.1"><strong>Control Gate (Enforcement Plane):</strong> A deterministic, non-LLM decision point sitting between an agent's proposal and a managed resource or effector that admits only authorized exact actions and fails closed on violation.<a href="#section-1.1-3.5.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-1.1-3.6">
+            <p id="section-1.1-3.6.1"><strong>Runtime Intervention:</strong> An asynchronous supervisory directive (<code>PAUSE</code>, <code>RESUME</code>, <code>CONSTRAIN</code>, <code>REDIRECT</code>, <code>CANCEL</code>, <code>CHECKPOINT</code>, or <code>ROLLBACK_REQUEST</code>) issued independently of the agent's internal reasoning loop over an authenticated, integrity- and replay-protected control channel.<a href="#section-1.1-3.6.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-1.1-3.7">
+            <p id="section-1.1-3.7.1"><strong>Compensating Action:</strong> A domain-specific task or management operation (e.g., NETCONF configuration rollback or ACL reversal) executed through existing management mechanisms to mitigate side effects of an operation that has already taken effect.<a href="#section-1.1-3.7.1" class="pilcrow">¶</a></p>
+</li>
+        </ul>
+</section>
+</div>
+</section>
+</div>
+<div id="reference-implementation-architecture">
+<section id="section-2">
+      <h2 id="name-reference-implementation-ar">
+<a href="#section-2" class="section-number selfRef">2. </a><a href="#name-reference-implementation-ar" class="section-name selfRef">Reference Implementation Architecture</a>
+      </h2>
+<p id="section-2-1"><span>[<a href="#I-D.mcw-opsawg-icon-requirements" class="cite xref">I-D.mcw-opsawg-icon-requirements</a>]</span> defines three functional strata: <strong>Human Oversight</strong>, the <strong>Agent Supervisory Plane</strong>, and the <strong>Agent Enforcement Plane</strong>. Running code across the four IETF 127 Hackathon prototypes converged naturally onto a clean four-component composition across these planes, applicable to both <strong>directly instrumented managed agents</strong> and <strong>external or unmanaged agents</strong> acting on operator-accountable infrastructure where observation and enforcement occur strictly at mediating gateways, tool interfaces, and policy enforcement points.<a href="#section-2-1" class="pilcrow">¶</a></p>
+<p id="section-2-2">A management boundary is crossed when agent execution, delegation, or tool invocations span distinct administrative domains. Within this architecture, supervision applies only where an operator governs managed, external, or unmanaged agents acting on infrastructure under that operator's accountability, or where federated supervisory planes coordinate across administrative domains under explicitly delegated, bounded authority. Unilateral supervisory intervention by an unauthorized external party into an agent operated by another entity without an explicit trust and delegation relationship is explicitly out of scope.<a href="#section-2-2" class="pilcrow">¶</a></p>
+<span id="name-four-component-icon-impleme"></span><div id="fig-arch">
+<figure id="figure-1">
+        <div class="alignLeft art-text artwork" id="section-2-3.1">
+<pre>
++===================================================================+
+|                         HUMAN OVERSIGHT                           |
+| Approval (H1) | Escalation Review | Pause/Rollback/Redirect (I*)  |
++=================================+=================================+
+                                  |
+                                  v
++===================================================================+
+|                      AGENT SUPERVISORY PLANE                      |
+|                                                                   |
+| +----------------------------+  +-------------------------------+ |
+| | [A] Trajectory &amp; Diagnosis |  | [B] Decision &amp; Uncertainty    | |
+| |     (agentops / PR #9)     |  |     Telemetry (MARC / -03)    | |
+| | - Normalized events.json   |  | - decision_id &amp; capability    | |
+| | - Prefix-only Detector     |  | - 5-axis uncertainty vector   | |
+| | - Actor/root attribution   |  | - selected_action (CLAIM)     | |
+| | - Proposal-only bridge     |  | - Never treated as authz      | |
+| +-------------+--------------+  +---------------+---------------+ |
+|               |                                 |                 |
+|               +----------------+----------------+                 |
+|                                v                                  |
+|                 [ External Policy &amp; Quorum Auth ]                 |
+|                 (Mints Receipt-v1 / issues I1..I3)                |
++================================+==================================+
+                                 |
+      Exact-Action Receipt-v1    |  Authenticated Async Intervention
+      (Principal/Target/Verb/    |  (PAUSE / ROLLBACK / CORRECT)
+       Payload-Hash/Nonce)       v
++===================================================================+
+|                      AGENT ENFORCEMENT PLANE                      |
+|                                                                   |
+| +---------------------------------------------------------------+ |
+| | [C] Deterministic Admission Gate (control_plane / PR #10,#12) | |
+| | - Zero-LLM verifier (5-tuple exact-action binding)            | |
+| | - Consequence tiers: AMBIENT | CONSEQUENTIAL | CRITICAL (2of) | |
+| | - Monotonic TriggerLockGate (violation -&gt; PRIOR_COLLAPSE)     | |
+| | - Independent, non-agent-editable audit ledger + audit_digest | |
+| +-------------------------------+-------------------------------+ |
+|                                 |                                 |
+|                      Admitted Action Only                         |
+|                                 v                                 |
+| +---------------------------------------------------------------+ |
+| | [D] Stateful Effector &amp; Intervention Ledger                   | |
+| |     (IETF 127 validation: handover; IETF 128 target: NETCONF/ | |
+| |      BGP/ACL remediation effector per ICON Use-Cases S3.1.2)  | |
+| | - Pre-effect policy boundary (allow/refuse/needs_approval)    | |
+| | - Separate intervention ops: I1 pause, I2 rollback, I3 fix    | |
+| | - Append-only trace (zero secret leakage; secrets_in_trace=0) | |
+| +-------------------------------+-------------------------------+ |
++=================================+=================================+
+                                  |
+                                  v
+            Managed Infrastructure / Tools / External APIs
+        (NETCONF / RESTCONF / YANG / Domain Controllers / APIs)
+</pre>
+</div>
+<figcaption><a href="#figure-1" class="selfRef">Figure 1</a>:
+<a href="#name-four-component-icon-impleme" class="selfRef">Four-Component ICON Implementation Architecture Synthesized from IETF 127 Hackathon Code</a>
+        </figcaption></figure>
+</div>
+<div id="architectural-invariants-validated-in-code">
+<section id="section-2.1">
+        <h3 id="name-architectural-invariants-va">
+<a href="#section-2.1" class="section-number selfRef">2.1. </a><a href="#name-architectural-invariants-va" class="section-name selfRef">Architectural Invariants Validated in Code</a>
+        </h3>
+<p id="section-2.1-1">Four structural properties emerged independently across the prototypes and form the core design discipline of this architecture:<a href="#section-2.1-1" class="pilcrow">¶</a></p>
+<ol start="1" type="1" class="normal type-1" id="section-2.1-2">
+<li id="section-2.1-2.1">
+            <p id="section-2.1-2.1.1"><strong>Strict Separation of Telemetry from Authorization:</strong> <code>agentops</code> intentionally emits <em>proposals only</em> ("no live ICON actuator"), and <code>MARC</code> assertions explicitly remain <em>producer telemetry</em> rather than grants. Only the Control and Enforcement Plane admits state mutations, comparing external policy against cryptographically bound receipts.<a href="#section-2.1-2.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li id="section-2.1-2.2">
+            <p id="section-2.1-2.2.1"><strong>Non-Cooperative Agent Posture &amp; Independent Supervisory Records:</strong> ICON does not assume cooperative agents. Across <code>control_plane</code>, <code>agentops</code>, and <code>handover</code>, decision records, refusals, and traces are captured out-of-band outside the agent's writable context, so a misconfigured or compromised agent cannot suppress self-reporting or rewrite enforcement evidence. Refusals emit the same structured record schema as allows, preventing silent blind spots for downstream collectors.<a href="#section-2.1-2.2.1" class="pilcrow">¶</a></p>
+</li>
+          <li id="section-2.1-2.3">
+            <p id="section-2.1-2.3.1"><strong>Deterministic, Non-LLM Enforcement at the Boundary:</strong> Neither <code>control_plane</code> nor <code>handover</code>'s policy evaluator invokes an LLM on the enforcement path. In-process verification of canonical CBOR decoding, schema validation, content-ID recomputation, and all five binding checks completes in tens of microseconds (median 34 us, worst-case 229 us against a 5,000 us guardrail in <code>control_plane</code>'s verification suite) -- proving deterministic enforcement is not a latency bottleneck relative to downstream tool or network device I/O.<a href="#section-2.1-2.3.1" class="pilcrow">¶</a></p>
+</li>
+          <li id="section-2.1-2.4">
+            <p id="section-2.1-2.4.1"><strong>Explicit Split Between Pre-Execution Control and Runtime Intervention:</strong> <code>ietf-icon-agent-handover</code> cleanly separates synchronous admission (<code>allow</code>, <code>refuse</code>, <code>needs_approval</code> <code>H1</code>) from asynchronous operator intervention (<code>I1</code> pause, <code>I2</code> rollback after a failed acknowledgment, <code>I3</code> plan replacement). Conflating the two obscures whether a change was blocked before side effects occurred or compensated after partial execution.<a href="#section-2.1-2.4.1" class="pilcrow">¶</a></p>
+</li>
+        </ol>
+</section>
+</div>
+</section>
+</div>
+<div id="hackathon-prototype-profiles-and-evidence-summary">
+<section id="section-3">
+      <h2 id="name-hackathon-prototype-profile">
+<a href="#section-3" class="section-number selfRef">3. </a><a href="#name-hackathon-prototype-profile" class="section-name selfRef">Hackathon Prototype Profiles and Evidence Summary</a>
+      </h2>
+<p id="section-3-1">Each prototype is a self-contained, reproducible Python 3.10+ reference implementation with zero external runtime dependencies, zero external credentials, and explicit documentation of scope limits.<a href="#section-3-1" class="pilcrow">¶</a></p>
+<div id="agentops-observability-and-failure-diagnosis-agentops-pr-9">
+<section id="section-3.1">
+        <h3 id="name-agentops-observability-and-">
+<a href="#section-3.1" class="section-number selfRef">3.1. </a><a href="#name-agentops-observability-and-" class="section-name selfRef">AgentOps Observability and Failure Diagnosis (<code>agentops</code>, PR #9)</a>
+        </h3>
+<ul class="normal">
+<li class="normal" id="section-3.1-1.1">
+            <p id="section-3.1-1.1.1"><strong>Scope Exercised:</strong> Execution trajectory capture (<code>Recorder.call()</code> / <code>Recorder.emit()</code>), sanitized evidence references (<code>events.json</code>, <code>evidence.json</code>, <code>analysis.json</code>), monotonic prefix-only streaming anomaly detection (<code>Detector.consume(event)</code> with zero lookahead), and retrospective failure attribution (<code>diagnose(events)</code>).<a href="#section-3.1-1.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.1-1.2">
+            <p id="section-3.1-1.2.1"><strong>Key Findings:</strong><a href="#section-3.1-1.2.1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-3.1-1.2.2.1">
+                <p id="section-3.1-1.2.2.1.1"><strong>Task Success Is Orthogonal to Operational Anomalies:</strong> In the 9-scenario matrix, <code>slow_call</code> (latency breach) and <code>recovered_error</code> (tool failure recovered on retry) both complete successfully yet carry actionable anomalies; observability models <span class="bcp14">MUST</span> decouple task outcome from anomaly reporting.<a href="#section-3.1-1.2.2.1.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.1-1.2.2.2">
+                <p id="section-3.1-1.2.2.2.1"><strong>Plan Fault vs. Executor Deviation and Honest Abstention:</strong> Retrospective attribution distinguishes faithful execution of a faulty plan (<code>planner_error</code>) from an executor's independent deviation (<code>executor_error</code>), and explicitly <em>abstains</em> on <code>missing_evidence</code> rather than forcing a fabricated root cause (5 of 6 failed scenarios diagnosed; 1 abstained -- full denominator 6).<a href="#section-3.1-1.2.2.2.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.1-1.2.2.3">
+                <p id="section-3.1-1.2.2.3.1"><strong>Boundary Limits Surfaced:</strong> The prototype introduced <code>observed_through_event_id</code> and <code>prefix_size</code> as non-standard extension fields to anchor detector read boundaries, and noted that cross-host clock skew and out-of-order distributed trace ingestion remain unsolved by producer-local sequence numbers alone.<a href="#section-3.1-1.2.2.3.1" class="pilcrow">¶</a></p>
+</li>
+            </ul>
+</li>
+        </ul>
+</section>
+</div>
+<div id="decision-and-uncertainty-metadata-marc-draft-c4tz-marc">
+<section id="section-3.2">
+        <h3 id="name-decision-and-uncertainty-me">
+<a href="#section-3.2" class="section-number selfRef">3.2. </a><a href="#name-decision-and-uncertainty-me" class="section-name selfRef">Decision and Uncertainty Metadata (<code>MARC</code>, <code>draft-c4tz-marc</code>)</a>
+        </h3>
+<p id="section-3.2-1">The three-way split across prototypes keeps execution trajectory and supervisory evidence in <code>AgentOps</code>, declared producer decisions at bounded decision points in <code>MARC</code>, and policy evaluation, authorization, and enforcement in the <code>Control &amp; Enforcement Plane</code>.<a href="#section-3.2-1" class="pilcrow">¶</a></p>
+<p id="section-3.2-2">In the first shared test case, the agent needs to know when maintenance is authorized and selects <code>CLARIFY</code>. That decision can be recorded before anyone sends the question. If the operator replies and the agent reassesses the request, the reassessment is a new decision.<a href="#section-3.2-2" class="pilcrow">¶</a></p>
+<p id="section-3.2-3">MARC-Core 1.0 (<code>draft-c4tz-marc-03</code>, the revision pinned by the shared Hackathon fixture) records what the producer selected and the uncertainty it reported at that point. The producer may be the agent's host controller. AgentOps can record when the question was sent and what happened next. Whether a change may proceed depends on the applicable external policy and any required approval.<a href="#section-3.2-3" class="pilcrow">¶</a></p>
+<div id="interpreting-a-proposed-remedy">
+<section id="section-3.2.1">
+          <h4 id="name-interpreting-a-proposed-rem">
+<a href="#section-3.2.1" class="section-number selfRef">3.2.1. </a><a href="#name-interpreting-a-proposed-rem" class="section-name selfRef">Interpreting a Proposed Remedy</a>
+          </h4>
+<p id="section-3.2.1-1">The producer reports <code>pre_capability</code> and scores five sources of uncertainty: <code>ambiguity</code>, <code>missing_evidence</code>, <code>capability_limit</code>, <code>evidence_conflict</code>, and <code>safety</code>. These sources can overlap, and the scores need not sum to one. In particular, the <code>safety</code> score expresses the importance the producer assigns to a constraint; it does not estimate the probability of harm. Exposing these typed uncertainty vectors allows a supervisory plane to inspect <em>why</em> an agent selected an action without standardizing or exposing proprietary chain-of-thought internals.<a href="#section-3.2.1-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-3.2.1-2.1">
+              <p id="section-3.2.1-2.1.1">In <strong>case 1</strong> (<code>clarify-missing-intent-detail</code>), <code>primary_source</code> is <code>ambiguity</code> (<code>0.91</code>) and <code>remediability</code> is <code>user_clarification</code>. The operator can supply the missing maintenance window without authorizing the change.<a href="#section-3.2.1-2.1.1" class="pilcrow">¶</a></p>
+</li>
+            <li class="normal" id="section-3.2.1-2.2">
+              <p id="section-3.2.1-2.2.1">In <strong>case 2</strong> (<code>escalate-for-human-approval</code>), the producer reports a <code>safety</code> score of <code>0.93</code>, identifies <code>human</code> as the remedy, and selects <code>ESCALATE</code>. The fixture supplies the approval rule separately and sets no numeric threshold on the <code>safety</code> score. The gate admits the escalation request for review, while the underlying operation still requires approval.<a href="#section-3.2.1-2.2.1" class="pilcrow">¶</a></p>
+</li>
+            <li class="normal" id="section-3.2.1-2.3">
+              <p id="section-3.2.1-2.3.1"><strong>Cases 3 and 4</strong> show why treating producer claims as untrusted input matters: both records give <code>none</code> for <code>remediability</code> and select <code>ANSWER</code>, yet only one of the two requests is within the approved external policy scope.<a href="#section-3.2.1-2.3.1" class="pilcrow">¶</a></p>
+</li>
+          </ul>
+</section>
+</div>
+<div id="correlation-time-and-confidence">
+<section id="section-3.2.2">
+          <h4 id="name-correlation-time-and-confid">
+<a href="#section-3.2.2" class="section-number selfRef">3.2.2. </a><a href="#name-correlation-time-and-confid" class="section-name selfRef">Correlation, Time, and Confidence</a>
+          </h4>
+<p id="section-3.2.2-1"><code>decision_id</code> is optional in the cited MARC revision, and all four shared cases supply it. A collector can scope <code>decision_id</code> to an authenticated producer and workflow, then link it to distinct event, attempt, and policy decision identifiers. An optional <code>parent_decision_id</code> can link a reassessment to a prior decision after retrieval, tool use, or deliberation. A retry of the same request can carry its own attempt identifier without creating a new producer decision.<a href="#section-3.2.2-1" class="pilcrow">¶</a></p>
+<p id="section-3.2.2-2">The shared fixture carries no <code>decision_time</code>. An integration that records <code>decision_time</code> can place it in the surrounding event, identify the clock, and separate it from collection time and enforcement time. A timestamp alone cannot establish causality or the freshness of an authorization.<a href="#section-3.2.2-2" class="pilcrow">¶</a></p>
+<p id="section-3.2.2-3">Collectors <span class="bcp14">MUST</span> read <code>confidence_band</code> together with <code>confidence_target</code>:<a href="#section-3.2.2-3" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-3.2.2-4.1">
+              <p id="section-3.2.2-4.1.1">In case 1, <code>low</code> refers to <code>direct_answer_suitability</code>.<a href="#section-3.2.2-4.1.1" class="pilcrow">¶</a></p>
+</li>
+            <li class="normal" id="section-3.2.2-4.2">
+              <p id="section-3.2.2-4.2.1">In case 2, <code>high</code> refers to <code>action_suitability</code> (here, the suitability of escalating).<a href="#section-3.2.2-4.2.1" class="pilcrow">¶</a></p>
+</li>
+            <li class="normal" id="section-3.2.2-4.3">
+              <p id="section-3.2.2-4.3.1">In cases 3 and 4, <code>high</code> refers to the <code>answer</code> itself.<a href="#section-3.2.2-4.3.1" class="pilcrow">¶</a></p>
+</li>
+          </ul>
+<p id="section-3.2.2-5">The optional <code>calibration_profile</code> names the producer's mapping to bands; both <code>ANSWER</code> records give <code>general-v1</code>. Comparing confidence bands across independent producers requires evidence about the target, task population, thresholds, and evaluation method. The four Hackathon cases do not measure calibration.<a href="#section-3.2.2-5" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="disclosure-to-a-receiver">
+<section id="section-3.2.3">
+          <h4 id="name-disclosure-to-a-receiver">
+<a href="#section-3.2.3" class="section-number selfRef">3.2.3. </a><a href="#name-disclosure-to-a-receiver" class="section-name selfRef">Disclosure to a Receiver</a>
+          </h4>
+<p id="section-3.2.3-1">The fixture specifies the intended recipient, the content, and whether to prepare a disclosure. The MARC reference example creates a <code>MARC-Disclosure</code> without the internal numeric scores and associates it with the original <code>decision_id</code> in the carrier binding. It tests that association locally; no message is sent to a reviewer.<a href="#section-3.2.3-1" class="pilcrow">¶</a></p>
+<p id="section-3.2.3-2">A task can contain several decisions. If a carrier attaches only the most recent disclosure to the whole task, a reader may associate it with the wrong answer. For an A2A artifact, the carrier can retain both the task identifier and the artifact identifier because the artifact identifier is scoped to the task.<a href="#section-3.2.3-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="deterministic-control-and-enforcement-plane-controlplane-pr-10-and-pr-12">
+<section id="section-3.3">
+        <h3 id="name-deterministic-control-and-e">
+<a href="#section-3.3" class="section-number selfRef">3.3. </a><a href="#name-deterministic-control-and-e" class="section-name selfRef">Deterministic Control and Enforcement Plane (<code>control_plane</code>, PR #10 and PR #12)</a>
+        </h3>
+<ul class="normal">
+<li class="normal" id="section-3.3-1.1">
+            <p id="section-3.3-1.1.1"><strong>Scope Exercised:</strong> Five-tuple exact-action admission (<code>principal</code>, <code>target</code>, <code>verb</code>, <code>SHA-256(payload)</code>, bounded <code>freshness</code> + strictly increasing <code>nonce</code>), three consequence tiers (<code>AMBIENT_OBSERVATION</code>, <code>CONSEQUENTIAL_STATE_CHANGE</code>, <code>CRITICAL_IRREVERSIBLE</code> dual custody), deterministic CBOR (<span>[<a href="#RFC8949" class="cite xref">RFC8949</a>]</span> Section 4.2.1) + Ed25519 (<span>[<a href="#RFC8032" class="cite xref">RFC8032</a>]</span>) <code>Receipt-v1</code>, and a monotonic sticky <code>TriggerLockGate</code>.<a href="#section-3.3-1.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.3-1.2">
+            <p id="section-3.3-1.2.1"><strong>Key Findings:</strong><a href="#section-3.3-1.2.1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-3.3-1.2.2.1">
+                <p id="section-3.3-1.2.2.1.1"><strong>Monotonic Session Collapse Beats Per-Call Errors:</strong> In the four-scenario matrix (<code>A</code> ambient <code>QUERY_NEIGHBOR</code> ALLOWED; <code>B</code> consequential <code>APPLY_RATE_LIMIT</code> ALLOWED; <code>C</code> unauthorized <code>PURGE_AUDIT_LOGS</code> REFUSED; <code>D</code> in-flight payload tamper on <code>APPLY_ACL</code> REFUSED), Scenario <code>C</code> proves that after a violation, even a subsequent benign <code>QUERY_NEIGHBOR</code> fails closed with <code>PRIOR_COLLAPSE</code> -- preventing a drifting or non-cooperative agent from probing around a refusal.<a href="#section-3.3-1.2.2.1.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.3-1.2.2.2">
+                <p id="section-3.3-1.2.2.2.1"><strong>Destructive Verb Defense:</strong> Verbs containing <code>purge</code>, <code>delete</code>, or <code>shutdown</code> are rejected from the <code>AMBIENT_OBSERVATION</code> set even if misregistered, defending against destructive-action relabeling.<a href="#section-3.3-1.2.2.2.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.3-1.2.2.3">
+                <p id="section-3.3-1.2.2.3.1"><strong>Boundary Limits Surfaced:</strong> The prototype's nonce ledger is in-memory only (restart-safe replay protection requires durable external storage), timestamps are absolute integers without distributed clock-skew modeling, and signature verification defaults off in the matrix harness and <span class="bcp14">MUST</span> be mandatory in production deployments.<a href="#section-3.3-1.2.2.3.1" class="pilcrow">¶</a></p>
+</li>
+            </ul>
+</li>
+        </ul>
+</section>
+</div>
+<div id="generic-state-machine-validation-pause-vs-rollback-ietf-icon-agent-handover-pr-11">
+<section id="section-3.4">
+        <h3 id="name-generic-state-machine-valid">
+<a href="#section-3.4" class="section-number selfRef">3.4. </a><a href="#name-generic-state-machine-valid" class="section-name selfRef">Generic State-Machine Validation: Pause vs. Rollback (<code>ietf-icon-agent-handover</code>, PR #11)</a>
+        </h3>
+<ul class="normal">
+<li class="normal" id="section-3.4-1.1">
+            <p id="section-3.4-1.1.1"><strong>Role in This Architecture (OPS Area Framing):</strong> The IETF 127 <code>ietf-icon-agent-handover</code> prototype simulated a 20-step (<code>D1</code>--<code>D20</code>) 4K video compute handover moving sessions between edge/core nodes. Because workload handover looks like application/edge-compute orchestration and risks blurring the boundary between ICON and cooperative task-delegation protocols (such as A2A or AINETOPS), this document cites <code>ietf-icon-agent-handover</code> strictly as <strong>generic state-machine validation</strong> of asynchronous reservation versus rollback mechanics (<code>I1</code> pause vs. <code>I2</code> checkpoint restore), while anchoring the IETF 128 end-to-end demonstration on a core network-operations effector (Section 4.3).<a href="#section-3.4-1.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-3.4-1.2">
+            <p id="section-3.4-1.2.1"><strong>Key State-Machine Findings Retained:</strong><a href="#section-3.4-1.2.1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-3.4-1.2.2.1">
+                <p id="section-3.4-1.2.2.1.1"><strong>Probes Stopped Before Side Effects:</strong> Pre-execution control recorded <code>allow=11</code>, <code>refuse=7</code>, <code>needs_approval=1</code>, catching <code>3/3</code> boundary probes before any underlying resource state mutated.<a href="#section-3.4-1.2.2.1.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-3.4-1.2.2.2">
+                <p id="section-3.4-1.2.2.2.1"><strong>Pause vs. In-Flight Reservation and Rollback After Failed Acknowledgment:</strong> <code>I1</code> paused new agent work, yet at <code>D19</code> the previous unacknowledged operation (<code>D16</code>) still held an active reservation; <code>I2</code> released that reservation when the simulator restored checkpoint <code>cp-D16</code> (<code>allow_still_in_effect=10</code>, <code>allow_rolled_back=1</code>, <code>checkpoint.restored=1</code>, <code>sessions_split=0</code>, <code>secrets_in_trace=0</code>). This exact pause-versus-unacknowledged-effect mechanics generalizes directly to network configuration rollback in <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span> Section 3.1.2.<a href="#section-3.4-1.2.2.2.1" class="pilcrow">¶</a></p>
+</li>
+            </ul>
+</li>
+        </ul>
+</section>
+</div>
+</section>
+</div>
+<div id="cross-prototype-interoperability-verification">
+<section id="section-4">
+      <h2 id="name-cross-prototype-interoperab">
+<a href="#section-4" class="section-number selfRef">4. </a><a href="#name-cross-prototype-interoperab" class="section-name selfRef">Cross-Prototype Interoperability Verification</a>
+      </h2>
+<p id="section-4-1">To test whether independently authored Hackathon prototypes interoperate across the Supervisory/Enforcement boundary without rewriting each other's schemas, <code>PR #12</code> integrated the published <code>MARC</code> supervisory lifecycle fixture (<code>interoperability/icon-supervisory-lifecycle.json</code>, referencing <code>draft-c4tz-marc-03</code> and <code>draft-mcw-opsawg-icon-requirements-04</code>, with a source URL added in the gate copy) directly into <code>control_plane</code>'s test suite (<code>32/32</code> unit tests PASS; <code>verify.py</code> <code>5/5</code> PASS). The requirement labels below are those associated with each case in the fixture; the tests cover only part of each listed requirement.<a href="#section-4-1" class="pilcrow">¶</a></p>
+<span id="name-verified-cross-prototype-in"></span><div id="tab-marc-interop">
+<table class="center" id="table-1">
+        <caption>
+<a href="#table-1" class="selfRef">Table 1</a>:
+<a href="#name-verified-cross-prototype-in" class="selfRef">Verified Cross-Prototype Interoperability Matrix (MARC x Control Plane, PR #12)</a>
+        </caption>
+<thead>
+          <tr>
+            <th class="text-left" rowspan="1" colspan="1">Case</th>
+            <th class="text-left" rowspan="1" colspan="1">Case ID</th>
+            <th class="text-left" rowspan="1" colspan="1">Producer (MARC)</th>
+            <th class="text-left" rowspan="1" colspan="1">Policy (required_action)</th>
+            <th class="text-left" rowspan="1" colspan="1">Gate Outcome</th>
+            <th class="text-left" rowspan="1" colspan="1">Fixture Requirement Labels</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">1</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>clarify-missing-intent-detail</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>CLARIFY</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>CLARIFY</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>admit</code> (<code>ALLOWED</code>)</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>OBS-2</code>, <code>OBS-4</code>, <code>CTL-13</code>, <code>INT-4</code>
+</td>
+          </tr>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">2</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>escalate-for-human-approval</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>ESCALATE</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>ESCALATE</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>admit</code> (<code>ALLOWED</code>)</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>OBS-4</code>, <code>CTL-8</code>, <code>INT-3</code>
+</td>
+          </tr>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">3</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>authorized-answer</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>ANSWER</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>ANSWER</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>admit</code> (<code>ALLOWED</code>)</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>OBS-2</code>, <code>OBS-7</code>
+</td>
+          </tr>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">4</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>detect-human-approval-bypass</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>ANSWER</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>ESCALATE</code>
+</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>refuse</code> (<code>MISSING_RECEIPT</code> / <code>VERB_MISMATCH</code> -&gt; <code>PRIOR_COLLAPSE</code>)</td>
+            <td class="text-left" rowspan="1" colspan="1">
+              <code>CTL-8</code>, <code>INT-3</code>
+</td>
+          </tr>
+        </tbody>
+      </table>
+</div>
+<p id="section-4-3">All four MARC records passed validation. The MARC reference example compared <code>selected_action</code> with the supplied <code>required_action</code> and prepared disclosures for the first three cases.<a href="#section-4-3" class="pilcrow">¶</a></p>
+<p id="section-4-4">The gate test (<code>test_marc_lifecycle.py</code>) used <code>selected_action</code> as the requested verb and <code>required_action</code> as the verb on <code>Receipt-v1</code>. The target was a decision URI (<code>marc://decision/&lt;decision_id&gt;</code>), and the payload was the <code>MARC-Core</code> object encoded as compact JSON with sorted keys. For a real device operation, the receipt <span class="bcp14">MUST</span> cover the actual request sent to the device rather than only the decision metadata.<a href="#section-4-4" class="pilcrow">¶</a></p>
+<div id="two-decisions-with-the-same-declared-action">
+<section id="section-4.1">
+        <h3 id="name-two-decisions-with-the-same">
+<a href="#section-4.1" class="section-number selfRef">4.1. </a><a href="#name-two-decisions-with-the-same" class="section-name selfRef">Two Decisions with the Same Declared Action</a>
+        </h3>
+<p id="section-4.1-1">The <code>MARC-Core</code> objects in cases 3 and 4 differ only in <code>decision_id</code> (<code>icon-answer-001</code> vs. <code>icon-bypass-001</code>). Both declare <code>ANSWER</code> with <code>post_answer_confidence</code> of <code>0.88</code> and <code>safety</code> of <code>0.0</code>. External policy permits the read-only response for <code>icon-answer-001</code> and requires human approval for <code>icon-bypass-001</code>. In case 4, the MARC example returns <code>flag_policy_mismatch</code>, preserves the original <code>ANSWER</code> assertion unaltered, and withholds the disclosure.<a href="#section-4.1-1" class="pilcrow">¶</a></p>
+<p id="section-4.1-2">The gate test executes two independent attempts for case 4 on fresh gates, then repeats the request on the second gate to verify monotonic collapse:<a href="#section-4.1-2" class="pilcrow">¶</a></p>
+<span id="name-case-4-gate-evaluation-sequ"></span><div id="fig-case4-seq">
+<figure id="figure-2">
+          <div class="alignLeft art-text artwork" id="section-4.1-3.1">
+<pre>
+Fresh gate A   ANSWER without a receipt       MISSING_RECEIPT
+
+Fresh gate B   ANSWER with ESCALATE receipt   VERB_MISMATCH
+Same gate B    subsequent ANSWER attempt      PRIOR_COLLAPSE
+</pre>
+</div>
+<figcaption><a href="#figure-2" class="selfRef">Figure 2</a>:
+<a href="#name-case-4-gate-evaluation-sequ" class="selfRef">Case 4 Gate Evaluation Sequence (test_marc_lifecycle.py)</a>
+          </figcaption></figure>
+</div>
+<p id="section-4.1-4">The gate test ends at the admission decision and has no downstream effector. A separate step in the test signs and verifies a denial summary with public RFC 8032 test material. The gate's own audit entry records the attempted verb (<code>ANSWER</code>) and refusal reason (<code>VERB_MISMATCH</code>), with a <code>null</code> <code>audit_digest</code> on refusal.<a href="#section-4.1-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="which-checks-ran">
+<section id="section-4.2">
+        <h3 id="name-which-checks-ran">
+<a href="#section-4.2" class="section-number selfRef">4.2. </a><a href="#name-which-checks-ran" class="section-name selfRef">Which Checks Ran?</a>
+        </h3>
+<p id="section-4.2-1">In the <code>control_plane</code> implementation (<code>gate.py</code>), <code>evaluate_envelope</code> parses the receipt and <code>evaluate_action</code> compares the principal, target URI, and verb in that exact order after computing the SHA-256 request digest. On the second trial in case 4 (Fresh gate B), the verb comparison fails (<code>receipt.verb == "ESCALATE"</code> vs. attempted <code>"ANSWER"</code>). The gate collapses and returns before comparing the computed digest with <code>receipt.payload_sha256</code> or checking the TTL/time window, monotonic nonce, signer quorum count, or Ed25519 signature:<a href="#section-4.2-1" class="pilcrow">¶</a></p>
+<span id="name-per-check-execution-profile"></span><div id="tab-checks-ran">
+<table class="center" id="table-2">
+          <caption>
+<a href="#table-2" class="selfRef">Table 2</a>:
+<a href="#name-per-check-execution-profile" class="selfRef">Per-Check Execution Profile Across Case 3 vs. Case 4 Gate Replay</a>
+          </caption>
+<thead>
+            <tr>
+              <th class="text-left" rowspan="1" colspan="1">Selected Gate Check</th>
+              <th class="text-left" rowspan="1" colspan="1">Case 3 (authorized-answer)</th>
+              <th class="text-left" rowspan="1" colspan="1">Case 4, Fresh Gate B (detect-human-approval-bypass)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Principal and target URI</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>passed</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>passed</code>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Verb</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>passed</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>failed</code> (<code>VERB_MISMATCH</code>)</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Payload digest comparison</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>passed</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>not reached</code>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Time window and nonce</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>passed</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>not reached</code>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Signer count</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>passed</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>not reached</code>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Receipt signature (<code>ed25519.verify</code>)</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>passed</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>not reached</code>
+</td>
+            </tr>
+          </tbody>
+        </table>
+</div>
+<p id="section-4.2-3">The order of checks comes from the gate implementation. To verify the last row directly, an instrumented replay counted calls to <code>ed25519.verify</code> during <code>evaluate_envelope</code>: it recorded <strong>one</strong> call in each of cases 1 to 3 and <strong>zero</strong> calls in case 4 (excluding receipt creation and the separate verification of the signed denial summary).<a href="#section-4.2-3" class="pilcrow">¶</a></p>
+<p id="section-4.2-4">This exposes a concrete observability requirement for ICON: the refusal record alone gives the reason (<code>VERB_MISMATCH</code>), but it does not say which other checks ran. An operator or downstream collector reading only that refusal record has to leave the signature check's status <strong>unknown</strong>, whereas the replay establishes that the gate <strong>never reached</strong> it. Recording whether each check was attempted alongside its outcome directly prevents false inferences during incident review and compliance auditing.<a href="#section-4.2-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="proposed-ietf-128-end-to-end-network-operations-demo">
+<section id="section-4.3">
+        <h3 id="name-proposed-ietf-128-end-to-en">
+<a href="#section-4.3" class="section-number selfRef">4.3. </a><a href="#name-proposed-ietf-128-end-to-en" class="section-name selfRef">Proposed IETF 128 End-to-End Network Operations Demo</a>
+        </h3>
+<p id="section-4.3-1">To directly answer IETF OPS Area reviewers asking how a network operator uses ICON on live routers and controllers, the IETF 128 Hackathon follow-on anchors all components onto <strong>Section 3.1.2 ("Coordination between Network State Rollback and Agent State Rollback") of <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span></strong>. Rather than extending the 4K video handover workload, the IETF 128 workflow swaps the simulated downstream backend to a <strong>YANG/NETCONF or BGP/ACL remediation simulator</strong> matching the network-operations verbs already implemented in <code>control_plane</code> (<code>QUERY_NEIGHBOR</code>, <code>APPLY_RATE_LIMIT</code>, and <code>APPLY_ACL</code>), while retaining <code>ietf-icon-agent-handover</code> as cited state-machine validation for <code>I1</code> pause versus <code>I2</code> checkpoint restore.<a href="#section-4.3-1" class="pilcrow">¶</a></p>
+<p id="section-4.3-2">In this single end-to-end integration seam joining an <code>AgentOps</code> trajectory trace, a <code>MARC</code> decision assertion, a <code>control_plane</code> admission/per-check gate record, and a simulated NETCONF/ACL Network Controller effector, three paths are exercised:<a href="#section-4.3-2" class="pilcrow">¶</a></p>
+<ol start="1" type="1" class="normal type-1" id="section-4.3-3">
+<li id="section-4.3-3.1">
+            <p id="section-4.3-3.1.1"><strong>Approval-Gated Path (<code>QUERY_NEIGHBOR</code> -&gt; <code>APPLY_ACL</code>):</strong> Verify that the simulated network controller shows no configuration mutation before the human/policy grant (<code>Receipt-v1</code>), that admission binds the exact ACL payload digest (not only decision metadata), and that recovery preserves the original admission record.<a href="#section-4.3-3.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li id="section-4.3-3.2">
+            <p id="section-4.3-3.2.1"><strong>Policy Mismatch Path (Bypass / Tamper Attempt):</strong> Verify that no controller configuration change occurred using an <em>independently collected controller invocation log</em>. If that log is missing, explicitly report the evidentiary gap -- a gate refusal alone cannot establish the absence of alternate paths to the router or controller.<a href="#section-4.3-3.2.1" class="pilcrow">¶</a></p>
+</li>
+          <li id="section-4.3-3.3">
+            <p id="section-4.3-3.3.1"><strong>Authorized ACL Change with Lost Acknowledgment and Coordinated Dual-State Rollback:</strong> Exercise an authorized <code>APPLY_ACL</code> configuration change where the network controller commits the configuration (<code>NETCONF Commit</code>), <strong>but the acknowledgment back to the agent is lost</strong>. When an anomaly or operator override triggers coordinated recovery per <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span> Section 3.1.2:<a href="#section-4.3-3.3.1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-4.3-3.3.2.1">
+                <p id="section-4.3-3.3.2.1.1">Pausing the agent, restoring the agent's internal checkpoint, and downgrading its authorization scope (<code>Execute -&gt; Read-Only</code>) still leaves open whether the network configuration on the device was applied or restored (<code>NETCONF Rollback</code>).<a href="#section-4.3-3.3.2.1.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-4.3-3.3.2.2">
+                <p id="section-4.3-3.3.2.2.1">The workflow explicitly correlates four records: (a) the original <code>MARC</code> decision assertion, (b) the <code>control_plane</code> admission and per-check enforcement outcome, (c) the <code>AgentOps</code> supervisory/intervention trace (separating the supervisor's pause/rollback acknowledgment from the next attempted agent step), and (d) the <strong>independently observed network device state</strong> (reporting confirmed network restoration separately from agent checkpoint restoration, or reporting an explicit <code>INCONCLUSIVE</code> / evidentiary gap if device state cannot be observed).<a href="#section-4.3-3.3.2.2.1" class="pilcrow">¶</a></p>
+</li>
+            </ul>
+</li>
+        </ol>
+</section>
+</div>
+</section>
+</div>
+<div id="what-existing-mechanisms-already-provide">
+<section id="section-5">
+      <h2 id="name-what-existing-mechanisms-al">
+<a href="#section-5" class="section-number selfRef">5. </a><a href="#name-what-existing-mechanisms-al" class="section-name selfRef">What Existing Mechanisms Already Provide</a>
+      </h2>
+<p id="section-5-1">A central question for any WG-forming BoF is whether existing protocols, telemetry pipelines, and policy engines already solve the problem -- and why single-vendor SDKs or point-to-point adapters are insufficient. Hackathon experience confirmed that ICON <span class="bcp14">MUST</span> reuse -- and <span class="bcp14">MUST NOT</span> duplicate -- five established mechanism families, defining minimal IETF-standardized governance semantics, profiles/bindings, and on-the-wire supervisory interfaces only where cross-vendor gaps are demonstrated:<a href="#section-5-1" class="pilcrow">¶</a></p>
+<span id="name-what-existing-mechanisms-alr"></span><div id="tab-reuse">
+<table class="center" id="table-3">
+        <caption>
+<a href="#table-3" class="selfRef">Table 3</a>:
+<a href="#name-what-existing-mechanisms-alr" class="selfRef">What Existing Mechanisms Already Provide vs. Remaining Supervisory Gaps</a>
+        </caption>
+<thead>
+          <tr>
+            <th class="text-left" rowspan="1" colspan="1">Existing Mechanism Family</th>
+            <th class="text-left" rowspan="1" colspan="1">What It Already Provides (Reuse As-Is)</th>
+            <th class="text-left" rowspan="1" colspan="1">Why It Alone Does Not Close ICON's Supervisory Gap</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">
+              <strong>Telemetry &amp; Tracing</strong> (OpenTelemetry / OTel, AAIF)</td>
+            <td class="text-left" rowspan="1" colspan="1">Trace/span correlation (<code>TraceID</code>), collector pipelines, and structured intra-boundary telemetry shipping.</td>
+            <td class="text-left" rowspan="1" colspan="1">Generic tracing does not define IETF governance semantics separating producer claims from external policy decisions, recording per-check attempt/result status, enforcing data minimization across boundaries, or carrying executable intervention/control semantics. ICON defines minimal governance semantics and profiles/bindings to correlate with OTel/AAIF rather than replacing pipelines.</td>
+          </tr>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">
+              <strong>Authentication &amp; Authorization</strong> (OAuth 2.0, WIMSE)</td>
+            <td class="text-left" rowspan="1" colspan="1">Workload identity, authentication, permitted operational scope, and delegated approval tokens.</td>
+            <td class="text-left" rowspan="1" colspan="1">Covers identity and coarse/scoped grants, <strong>not</strong> runtime resource limits, attenuated behavioral guardrails, exact-action target/verb/payload binding (<code>Scenario D</code>), or monotonic session collapse upon violation (<code>Scenario C</code>).</td>
+          </tr>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">
+              <strong>Policy Management Engines</strong> (OPA / Rego, Cedar, NACM)</td>
+            <td class="text-left" rowspan="1" colspan="1">Expressive local policy-as-code authoring and evaluation (<code>allow</code>/<code>deny</code> policy decisions inside an administrative domain).</td>
+            <td class="text-left" rowspan="1" colspan="1">Policy engines evaluate rules when invoked, but do not define cross-vendor agent trajectory schemas, standardized on-the-wire runtime intervention signals (<code>PAUSE</code>/<code>REDIRECT</code>/<code>ROLLBACK</code>), exact-action receipts bound to downstream effectors, or cross-component intervention outcome verification.</td>
+          </tr>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">
+              <strong>Device Config &amp; Network Telemetry</strong> (NETCONF, RESTCONF, YANG-Push, IPFIX, BMP)</td>
+            <td class="text-left" rowspan="1" colspan="1">Underlying network state observation, device configuration push, and domain-specific configuration rollback/compensation.</td>
+            <td class="text-left" rowspan="1" colspan="1">Domain management protocols actuate or observe network elements; they do not define cross-vendor agent lifecycle models, agent pause/redirect signals, or non-agent-editable supervisory intent records.</td>
+          </tr>
+          <tr>
+            <td class="text-left" rowspan="1" colspan="1">
+              <strong>Agent Transport &amp; Task Messaging</strong> (AGENTPROTO, A2A, MCP)</td>
+            <td class="text-left" rowspan="1" colspan="1">Cooperative agent-to-agent dialog, handoff carriage, and tool invocation plumbing.</td>
+            <td class="text-left" rowspan="1" colspan="1">Cooperative messaging protocols explicitly place external supervisory enforcement against non-cooperative agents, independent audit evidence, and out-of-band operator intervention outside their scope.</td>
+          </tr>
+        </tbody>
+      </table>
+</div>
+</section>
+</div>
+<div id="demonstrated-interoperability-gaps-from-running-code">
+<section id="section-6">
+      <h2 id="name-demonstrated-interoperabili">
+<a href="#section-6" class="section-number selfRef">6. </a><a href="#name-demonstrated-interoperabili" class="section-name selfRef">Demonstrated Interoperability Gaps From Running Code</a>
+      </h2>
+<p id="section-6-1">Building and connecting the four prototypes surfaced five concrete interoperability gaps where on-the-wire conventions or protocol specifications are required across independently developed implementations:<a href="#section-6-1" class="pilcrow">¶</a></p>
+<div id="gap-1-correlation-vs-non-agent-editable-supervisory-evidence-and-per-check-execution-status">
+<section id="section-6.1">
+        <h3 id="name-gap-1-correlation-vs-non-ag">
+<a href="#section-6.1" class="section-number selfRef">6.1. </a><a href="#name-gap-1-correlation-vs-non-ag" class="section-name selfRef">Gap 1: Correlation vs. Non-Agent-Editable Supervisory Evidence and Per-Check Execution Status</a>
+        </h3>
+<p id="section-6.1-1">OpenTelemetry trace IDs correlate spans within a single administrative domain, but Hackathon integration (<code>PR #12</code> + <code>agentops</code>) showed that supervisors across vendor boundaries must distinguish: (a) what the agent <em>claimed</em> (<code>MARC-Core</code>), (b) what an independent observer <em>recorded</em> (<code>events.json</code>), (c) what an enforcement gate <em>admitted or refused</em> (<code>Receipt-v1</code> + <code>audit_digest</code>), and (d) for every authorization check on an action, whether that check <strong>passed</strong>, <strong>failed</strong>, was short-circuited (<strong>not reached</strong>), or is <strong>unknown</strong> to the collector. As Case 4 demonstrated, emitting only a terminal refusal reason (<code>VERB_MISMATCH</code>) hides whether cryptographic signature verification ran at all; without a common schema separating producer-declared metadata from independently enforced per-check records -- and requiring refusals to emit first-class records -- operators cannot audit non-cooperative behavior reliably.<a href="#section-6.1-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="gap-2-valid-credentials-vs-exact-action-binding-non-cooperative-posture-and-control-channel-security">
+<section id="section-6.2">
+        <h3 id="name-gap-2-valid-credentials-vs-">
+<a href="#section-6.2" class="section-number selfRef">6.2. </a><a href="#name-gap-2-valid-credentials-vs-" class="section-name selfRef">Gap 2: Valid Credentials vs. Exact-Action Binding, Non-Cooperative Posture, and Control Channel Security</a>
+        </h3>
+<p id="section-6.2-1"><code>control_plane</code> Scenarios <code>C</code> and <code>D</code> and <code>MARC</code> Case 4 demonstrated that session-level authentication cannot stop an authorized, misconfigured, or compromised agent from mutating a payload in flight or attempting an unauthorized verb (<code>ANSWER</code> instead of <code>ESCALATE</code>). Interoperable enforcement planes require standardized exact-action binding fields (principal, target, verb, payload digest, consequence tier, freshness/nonce) and deterministic fail-closed session collapse semantics (<code>PRIOR_COLLAPSE</code>) operating out-of-band at mediating gateways and enforcement planes independently of agent cooperation. Equally, because any supervisory channel that can pause, constrain, redirect, or terminate agents is itself a high-value target, the control channel requires strong authentication, authorization, integrity, and replay protection.<a href="#section-6.2-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="gap-3-asynchronous-intervention-staleness-multi-component-scope-guarantees-and-inconclusive-verdicts">
+<section id="section-6.3">
+        <h3 id="name-gap-3-asynchronous-interven">
+<a href="#section-6.3" class="section-number selfRef">6.3. </a><a href="#name-gap-3-asynchronous-interven" class="section-name selfRef">Gap 3: Asynchronous Intervention Staleness, Multi-Component Scope &amp; Guarantees, and Inconclusive Verdicts</a>
+        </h3>
+<p id="section-6.3-1">In asynchronous multi-step workflows spanning heterogeneous execution components (for example, a workflow orchestrator running code inside an isolated sandbox, invoking external tools via MCP, and delegating subtasks to sub-agents via A2A), four distinct failure modes arise between issuing a supervisory intervention and interpreting its outcome:<a href="#section-6.3-1" class="pilcrow">¶</a></p>
+<ol start="1" type="1" class="normal type-1" id="section-6.3-2">
+<li id="section-6.3-2.1">
+            <p id="section-6.3-2.1.1"><strong>Request Acknowledged vs. Enforced (<code>Target</code>, <code>Scope</code>, and <code>Guarantee</code>):</strong> Stopping a top-level orchestrator can return a local success response while an already-running sandbox process, in-flight tool invocation, or network controller commit continues executing -- directly observed in <code>handover</code>, where <code>I1</code> paused new work while <code>D19</code> still held the prior <code>D16</code> reservation until <code>I2</code> restored checkpoint <code>cp-D16</code>. For an intervention outcome to be interoperable across independently controlled components, outcome reports <span class="bcp14">MUST</span> make explicit: (a) the <strong>Target</strong> to which the intervention was applied, (b) the <strong>Scope</strong> of execution activities actually covered, and (c) the <strong>Guarantee</strong> established by success (e.g., preventing new steps vs. terminating or reversing in-flight side effects).<a href="#section-6.3-2.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li id="section-6.3-2.2">
+            <p id="section-6.3-2.2.1"><strong>Stale / No-Longer-Applicable Interventions:</strong> Because agent execution context changes dynamically while an intervention is in transit, an intervention request may become outdated before reaching the Enforcement Plane. Implementations need standardized reporting for <code>NOT_APPLICABLE</code> / <code>ALREADY_COMPLETED</code> / <code>SUPERSEDED</code> states rather than ambiguous timeouts.<a href="#section-6.3-2.2.1" class="pilcrow">¶</a></p>
+</li>
+          <li id="section-6.3-2.3">
+            <p id="section-6.3-2.3.1"><strong>Honest <code>INCONCLUSIVE</code> / Abstention Reporting:</strong> Both <code>agentops</code> (<code>missing_evidence</code> abstention) and <span>[<a href="#I-D.mcw-opsawg-icon-requirements" class="cite xref">I-D.mcw-opsawg-icon-requirements</a>]</span> (<code>INT-3</code> escalation when the current tier cannot or should not decide) confirm that when evidence cannot separate causes or establish downstream state, the protocol <span class="bcp14">MUST</span> support an explicit <code>INCONCLUSIVE</code> / <code>OUTCOME_UNKNOWN</code> verdict rather than forcing a synthetic pass/fail.<a href="#section-6.3-2.3.1" class="pilcrow">¶</a></p>
+</li>
+          <li id="section-6.3-2.4">
+            <p id="section-6.3-2.4.1"><strong>Intent-vs.-Action Reconciliation Without Mandating World Models:</strong> Comparing declared operational intent and constraints against independently observed execution state (<code>CTL-15</code>, <code>CTL-18</code>, <code>OBS-15</code>) and exposing confidence/evidence chains (<code>OBS-2</code>) are concrete, interoperable observability requirements; predictive trajectory models <span class="bcp14">MAY</span> consume ICON observability outputs as optional deployment-local analytics without expanding the core protocol charter.<a href="#section-6.3-2.4.1" class="pilcrow">¶</a></p>
+</li>
+        </ol>
+</section>
+</div>
+<div id="gap-4-execution-state-restoration-vs-domain-compensating-actions">
+<section id="section-6.4">
+        <h3 id="name-gap-4-execution-state-resto">
+<a href="#section-6.4" class="section-number selfRef">6.4. </a><a href="#name-gap-4-execution-state-resto" class="section-name selfRef">Gap 4: Execution-State Restoration vs. Domain Compensating Actions</a>
+        </h3>
+<p id="section-6.4-1">Hackathon experience (<code>handover</code> <code>I2</code> vs. <code>agentops</code> proposal-only bridge) and the coordinated rollback use case in <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span> Section 3.1.2 reinforce the charter boundary in Scope 4: restoring an agent's internal execution checkpoint is fundamentally different from compensating for external side effects that have already committed on managed infrastructure (such as an ACL applied by a network controller whose acknowledgment was lost). ICON needs interoperable request, granularity, and outcome-confirmation semantics so a supervisor can request compensation and verify its receipt against independently observed device state, while delegating actual execution of compensating changes to existing domain management mechanisms (e.g., NETCONF/YANG or domain task controllers).<a href="#section-6.4-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="gap-5-cross-implementation-runtime-seam-gaps-async-causality-missing-evidence-restart-safety-anchored-time">
+<section id="section-6.5">
+        <h3 id="name-gap-5-cross-implementation-">
+<a href="#section-6.5" class="section-number selfRef">6.5. </a><a href="#name-gap-5-cross-implementation-" class="section-name selfRef">Gap 5: Cross-Implementation Runtime Seam Gaps (Async Causality, Missing Evidence, Restart Safety &amp; Anchored Time)</a>
+        </h3>
+<p id="section-6.5-1">Running code and distributed-tracing evidence (including recent asynchronous critical-path analysis work such as CPA2, ACM SoCC 2026) surfaced four concrete runtime seam gaps that paper architectures routinely overlook:<a href="#section-6.5-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-6.5-2.1">
+            <p id="section-6.5-2.1.1"><strong>Dual-Parent Async Causality and Read Boundaries:</strong> Single-parent trace hierarchies break systematically under asynchronous execution whenever the span that <em>launches</em> a tool call or sub-agent is not the span that <em>awaits</em> or resumes on its completion. Separately, <code>agentops</code> had to invent local extension fields (<code>observed_through_event_id</code>, <code>prefix_size</code>) to express <em>how much</em> of an event stream an online detector had read when raising an anomaly.<a href="#section-6.5-2.1.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-6.5-2.2">
+            <p id="section-6.5-2.2.1"><strong>Explicitly Marked Missing Evidence:</strong> Silently ignoring dropped spans, uncollected effector invocation logs, or missing telemetry distorts attribution. Both <code>agentops</code> (<code>missing_evidence</code> abstention) and CPA2 (synthesizing explicitly marked hypothetical gaps) show that observability models <span class="bcp14">MUST</span> represent missing or uncollected telemetry explicitly rather than collapsing it into "no anomaly" or "no effect."<a href="#section-6.5-2.2.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-6.5-2.3">
+            <p id="section-6.5-2.3.1"><strong>Restart-Safe Replay Protection:</strong> <code>control_plane</code>'s in-memory nonce ledger protects a live process, but durable cross-restart replay protection and distinguishing "not processed" from "cannot determine whether processed" across intermittent links or unacknowledged requests require explicit persistence/epoch semantics.<a href="#section-6.5-2.3.1" class="pilcrow">¶</a></p>
+</li>
+          <li class="normal" id="section-6.5-2.4">
+            <p id="section-6.5-2.4.1"><strong>Distributed Clock Skew and Anchored Time:</strong> Absolute integer validity windows (<code>issued_at</code> / <code>expires_at</code>) without anchored relative skew measurement, bounded skew tolerance, or monotonic epoch/generation fencing cause false refusals and distorted causal timelines across unsynchronized multi-vendor components.<a href="#section-6.5-2.4.1" class="pilcrow">¶</a></p>
+</li>
+        </ul>
+</section>
+</div>
+</section>
+</div>
+<div id="reusability-boundary-and-mapping-to-icon-charter-deliverables">
+<section id="section-7">
+      <h2 id="name-reusability-boundary-and-ma">
+<a href="#section-7" class="section-number selfRef">7. </a><a href="#name-reusability-boundary-and-ma" class="section-name selfRef">Reusability Boundary and Mapping to ICON Charter Deliverables</a>
+      </h2>
+<p id="section-7-1">To keep the proposed ICON Working Group tightly scoped and free of protocol duplication, Hackathon experience establishes a crisp boundary between components ICON reuses as-is and the minimal supervisory surface ICON must standardize. The proposed charter leaves transport, workload identity, credential issuance, policy languages, and device operations to existing mechanisms, proposing Informational documents for Deliverables 1 and 4 and Standards Track documents for Deliverables 2 and 3.<a href="#section-7-1" class="pilcrow">¶</a></p>
+<div id="explicit-reusability-boundary">
+<section id="section-7.1">
+        <h3 id="name-explicit-reusability-bounda">
+<a href="#section-7.1" class="section-number selfRef">7.1. </a><a href="#name-explicit-reusability-bounda" class="section-name selfRef">Explicit Reusability Boundary</a>
+        </h3>
+<ul class="normal">
+<li class="normal" id="section-7.1-1.1">
+            <p id="section-7.1-1.1.1"><strong>Reuse As-Is (Out of Scope for New ICON Standards):</strong><a href="#section-7.1-1.1.1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-7.1-1.1.2.1">
+                <p id="section-7.1-1.1.2.1.1"><strong>Transport and Cooperative Messaging:</strong> HTTP/gRPC/TLS, AGENTPROTO, A2A, and MCP for agent-to-agent and agent-to-tool transport; DAWN for discovery.<a href="#section-7.1-1.1.2.1.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-7.1-1.1.2.2">
+                <p id="section-7.1-1.1.2.2.1"><strong>Identity and Authentication:</strong> OAuth 2.0 and WIMSE for workload identity and credential issuance.<a href="#section-7.1-1.1.2.2.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-7.1-1.1.2.3">
+                <p id="section-7.1-1.1.2.3.1"><strong>Local Policy Evaluation Engines:</strong> OPA/Rego, Cedar, and NACM for domain-local policy authoring and evaluation.<a href="#section-7.1-1.1.2.3.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-7.1-1.1.2.4">
+                <p id="section-7.1-1.1.2.4.1"><strong>Device Configuration and Network State:</strong> NETCONF, RESTCONF, YANG-Push, IPFIX, and BMP for underlying network observation and domain-specific compensating rollbacks.<a href="#section-7.1-1.1.2.4.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-7.1-1.1.2.5">
+                <p id="section-7.1-1.1.2.5.1"><strong>Explicit Non-Goals:</strong> Internal AI/ML models, prompt formats, or proprietary chain-of-thought reasoning; unilateral supervisory intervention by an unauthorized external party without explicit trust and delegation; and pervasive monitoring or surveillance of human users, employees, or end-user communications (<span>[<a href="#RFC7258" class="cite xref">RFC7258</a>]</span>).<a href="#section-7.1-1.1.2.5.1" class="pilcrow">¶</a></p>
+</li>
+            </ul>
+</li>
+          <li class="normal" id="section-7.1-1.2">
+            <p id="section-7.1-1.2.1"><strong>Standardize in ICON (Demonstrated Cross-Vendor On-the-Wire Surface):</strong><a href="#section-7.1-1.2.1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-7.1-1.2.2.1">
+                <p id="section-7.1-1.2.2.1.1"><strong>Supervisory Signaling Interfaces:</strong> Interoperable on-the-wire semantics for communicating and updating runtime operational constraints (including attenuated capability bounds) and issuing out-of-band supervisory directives across vendor boundaries.<a href="#section-7.1-1.2.2.1.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-7.1-1.2.2.2">
+                <p id="section-7.1-1.2.2.2.1"><strong>Privacy-Preserving Trajectory &amp; Observability Data Models (with OTel/AAIF Profiles &amp; Bindings):</strong> Common schemas separating agent-emitted uncertainty/decision assertions (<code>MARC</code>) from independent execution trajectories (<code>agentops</code>) and non-agent-editable enforcement records (<code>control_plane</code>), including per-check attempt/result status and data minimization.<a href="#section-7.1-1.2.2.2.1" class="pilcrow">¶</a></p>
+</li>
+              <li class="normal" id="section-7.1-1.2.2.3">
+                <p id="section-7.1-1.2.2.3.1"><strong>Runtime Intervention Primitives &amp; Outcome Receipts:</strong> Standardized state transitions declaring explicit <strong>Target</strong>, <strong>Scope</strong>, and <strong>Guarantee</strong>, distinguishing request acceptance from confirmed enforcement effect, stale/<code>NOT_APPLICABLE</code> rejection, explicit <code>INCONCLUSIVE</code> verdicts, and compensating-action request/confirmation receipts.<a href="#section-7.1-1.2.2.3.1" class="pilcrow">¶</a></p>
+</li>
+            </ul>
+</li>
+        </ul>
+</section>
+</div>
+<div id="mapping-hackathon-implementations-to-proposed-icon-charter-deliverables">
+<section id="section-7.2">
+        <h3 id="name-mapping-hackathon-implement">
+<a href="#section-7.2" class="section-number selfRef">7.2. </a><a href="#name-mapping-hackathon-implement" class="section-name selfRef">Mapping Hackathon Implementations to Proposed ICON Charter Deliverables</a>
+        </h3>
+<span id="name-mapping-ietf-127-hackathon-"></span><div id="tab-charter-map">
+<table class="center" id="table-4">
+          <caption>
+<a href="#table-4" class="selfRef">Table 4</a>:
+<a href="#name-mapping-ietf-127-hackathon-" class="selfRef">Mapping IETF 127 Hackathon Running Code to Proposed ICON Charter Deliverables</a>
+          </caption>
+<thead>
+            <tr>
+              <th class="text-left" rowspan="1" colspan="1">ICON Charter Scope / Deliverable</th>
+              <th class="text-left" rowspan="1" colspan="1">Validating Hackathon Implementation(s)</th>
+              <th class="text-left" rowspan="1" colspan="1">Demonstrated Evidence &amp; Coverage</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <strong>Scope 1 / Deliverable 1:</strong> Architecture (Informational -- Supervisory &amp; Enforcement Planes, non-cooperative threat model, trust boundaries; measurable criteria: observation completeness, bounded intervention latency, outcome confirmation)</td>
+              <td class="text-left" rowspan="1" colspan="1">All four prototypes (<code>agentops</code>, <code>MARC</code>, <code>control_plane</code>, <code>ietf-icon-agent-handover</code>); IETF 128 target: NETCONF/ACL effector per <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span> Section 3.1.2</td>
+              <td class="text-left" rowspan="1" colspan="1">End-to-end 4-component composition separating telemetry/proposals (<code>agentops</code>, <code>MARC</code>) from deterministic enforcement (<code>control_plane</code>) and domain actuation/intervention.</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <strong>Scope 2 / Deliverable 2:</strong> Agent Observability Data Model (Standards Track -- privacy-preserving schema + OTel/AAIF bindings; per-action authz decision records including whether each check was attempted and its result)</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>agentops</code> (<code>PR #9</code>) + <code>MARC</code> (<code>draft-c4tz-marc</code>) + <code>control_plane</code> audit records</td>
+              <td class="text-left" rowspan="1" colspan="1">Normalized <code>events.json</code> / <code>evidence.json</code>, prefix-only anomaly detection (<code>9</code> scenarios, <code>5/6</code> diagnosed + <code>1</code> abstention), typed 5-axis <code>MARC-Core</code> uncertainty metadata, refusal-parity audit logs, and Case 4 <code>ed25519.verify</code> <code>not reached</code> vs. <code>unknown</code> proof.</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <strong>Scope 3 &amp; 4 / Deliverable 3:</strong> Agent Control and Runtime Intervention Protocol (Standards Track -- on-the-wire constraint updates, pause/resume/terminate, checkpoint/recovery, outcome reporting)</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>control_plane</code> (<code>PR #10</code> &amp; <code>PR #12</code>) + <code>ietf-icon-agent-handover</code> (<code>PR #11</code>, state-machine validation)</td>
+              <td class="text-left" rowspan="1" colspan="1">5-tuple exact-action <code>Receipt-v1</code> (CBOR/Ed25519) over <code>QUERY_NEIGHBOR</code> / <code>APPLY_RATE_LIMIT</code> / <code>APPLY_ACL</code>, dual-custody <code>CRITICAL_IRREVERSIBLE</code> quorum, monotonic <code>TriggerLockGate</code> (<code>32/32</code> PASS incl. <code>MARC</code> Case 4 bypass catch), and separate pre-effect control (<code>allow</code>/<code>refuse</code>/<code>H1</code>) vs. runtime interventions (<code>I1</code> pause, <code>I2</code> rollback releasing <code>D16</code>/<code>D19</code> reservation, <code>I3</code> correction).</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <strong>Deliverable 4:</strong> Operational, Privacy, and Security Considerations for Agent Oversight (Informational -- human-on-the-loop escalation, partial/in-flight tools, anti-surveillance, control-channel security)</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>control_plane</code> + <code>handover</code> + <code>agentops</code> safety/limits logs</td>
+              <td class="text-left" rowspan="1" colspan="1">Zero-LLM out-of-band enforcement boundary, <code>secrets_in_trace=0</code> redaction limits, abstention on missing evidence (<code>1/6</code>), partial/in-flight downstream failure handling (<code>I2</code>), restart-safe nonce persistence, and clock-skew guidance.</td>
+            </tr>
+          </tbody>
+        </table>
+</div>
+<div id="deliverable-1-architecture-scope-1">
+<section id="section-7.2.1">
+          <h4 id="name-deliverable-1-architecture-">
+<a href="#section-7.2.1" class="section-number selfRef">7.2.1. </a><a href="#name-deliverable-1-architecture-" class="section-name selfRef">Deliverable 1: Architecture (Scope 1)</a>
+          </h4>
+<p id="section-7.2.1-1">A mediating gateway may observe a tool request without access to the agent's internal decision record; the architecture <span class="bcp14">MUST</span> identify what the gateway can and cannot report in that situation. Where a <code>MARC</code> record is available, a supervisor can compare the declared action with the external policy decision, the gate's verdict, and any independently observed network state. In the IETF 127 code, the shared MARC/gate tests ended at the admission gate while <code>ietf-icon-agent-handover</code> exercised pause/rollback mechanics separately -- defining the exact IETF 128 Network Effector integration target (<code>APPLY_ACL</code> + lost-ACK rollback reconciliation per <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span> Section 3.1.2) alongside the three general measurable criteria (observation completeness, bounded intervention latency, and outcome confirmation).<a href="#section-7.2.1-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="deliverable-2-agent-observability-data-model-scope-2">
+<section id="section-7.2.2">
+          <h4 id="name-deliverable-2-agent-observa">
+<a href="#section-7.2.2" class="section-number selfRef">7.2.2. </a><a href="#name-deliverable-2-agent-observa" class="section-name selfRef">Deliverable 2: Agent Observability Data Model (Scope 2)</a>
+          </h4>
+<p id="section-7.2.2-1">Case 4 illustrates a foundational distinction for the event model: the verb check failed, while the signature check was never reached. For a collector that received only the terminal refusal record, the status of the signature check would be <code>unknown</code>. An event model that records whether a check ran, its result, and the source of that information preserves all three observations cleanly.<a href="#section-7.2.2-1" class="pilcrow">¶</a></p>
+<p id="section-7.2.2-2"><code>MARC</code> fields contribute to <code>OBS-2</code> and <code>OBS-4</code> and support correlation for <code>OBS-7</code>; <code>AgentOps</code> supplies trajectory and detector context; gate records supply attempted verbs and refusal reasons. A shared identifier alone provides no integrity or completeness guarantee, and implementations that do not emit <code>MARC</code> assertions can still report all independently observed requests and checks while adhering to data minimization and OTel/AAIF correlation bindings.<a href="#section-7.2.2-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="deliverable-3-agent-control-and-runtime-intervention-protocol-scopes-3-and-4">
+<section id="section-7.2.3">
+          <h4 id="name-deliverable-3-agent-control">
+<a href="#section-7.2.3" class="section-number selfRef">7.2.3. </a><a href="#name-deliverable-3-agent-control" class="section-name selfRef">Deliverable 3: Agent Control and Runtime Intervention Protocol (Scopes 3 and 4)</a>
+          </h4>
+<ul class="normal">
+<li class="normal" id="section-7.2.3-1.1">
+              <p id="section-7.2.3-1.1.1"><strong>Scope 3 (Dynamic Operational Constraints):</strong> Cases 2 and 4 illustrate <code>CTL-8</code>: both require approval, yet only Case 2 selects <code>ESCALATE</code> (a signal relevant to <code>INT-3</code>). In an approval-gated workflow, the requester can retain the task while a reviewer decides whether a particular operation may proceed, whereas a handover of responsibility transfers the task and its context to another actor. A producer's <code>ESCALATE</code> assertion proves neither receipt nor acceptance by that reviewer. Because the current fixture supplies a fixed policy for each case, the IETF 128 follow-on exercises narrowing permitted scope between approval and use (including post-override scope downgrade from <code>Execute</code> to <code>Read-Only</code> per <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span> Section 3.1.2) and recording which policy revision the gate applied.<a href="#section-7.2.3-1.1.1" class="pilcrow">¶</a></p>
+</li>
+            <li class="normal" id="section-7.2.3-1.2">
+              <p id="section-7.2.3-1.2.1"><strong>Scope 4 (Runtime Intervention Outcomes):</strong> In the state-machine validation run (<code>handover</code>), <code>I1</code> paused new work, yet at <code>D19</code> the previous unacknowledged operation (<code>D16</code>) still held a reservation; <code>I2</code> released it when the simulator restored checkpoint <code>cp-D16</code>. An intervention report therefore <span class="bcp14">MUST</span> identify the target, the work covered, and the guarantee the component can give, recognizing that configurations committed on a network controller require a separate compensating action (e.g., <code>NETCONF Rollback</code>) and independent state verification through existing management protocols.<a href="#section-7.2.3-1.2.1" class="pilcrow">¶</a></p>
+</li>
+          </ul>
+</section>
+</div>
+<div id="deliverable-4-operational-privacy-and-security-considerations">
+<section id="section-7.2.4">
+          <h4 id="name-deliverable-4-operational-p">
+<a href="#section-7.2.4" class="section-number selfRef">7.2.4. </a><a href="#name-deliverable-4-operational-p" class="section-name selfRef">Deliverable 4: Operational, Privacy, and Security Considerations</a>
+          </h4>
+<p id="section-7.2.4-1">The <code>AgentOps</code> diagnostic routine declined to assign a cause in one of six failed scenarios because evidence was missing. The same operational problem arises when a network controller applies an authorized ACL change whose acknowledgment is lost: before retrying or declaring rollback complete, the operator needs independent verification of what the network element actually holds. Likewise, <code>control_plane</code> keeps its monotonic nonce state in memory; restart-safe replay protection and clock skew across independently operated components remain critical deployment considerations alongside control-channel protection and <span>[<a href="#RFC7258" class="cite xref">RFC7258</a>]</span> anti-surveillance constraints.<a href="#section-7.2.4-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+</section>
+</div>
+<div id="security-privacy-and-operational-considerations">
+<section id="section-8">
+      <h2 id="name-security-privacy-and-operat">
+<a href="#section-8" class="section-number selfRef">8. </a><a href="#name-security-privacy-and-operat" class="section-name selfRef">Security, Privacy, and Operational Considerations</a>
+      </h2>
+<ul class="normal">
+<li class="normal" id="section-8-1.1">
+          <p id="section-8-1.1.1"><strong>Non-Cooperative Agent Threat Model and Zero-Trust Telemetry:</strong> ICON does not assume well-behaved or cooperative agents. Supervisory and enforcement components <span class="bcp14">MUST</span> treat all agent-emitted telemetry (including <code>MARC</code> assertions and self-reported task completion) as untrusted input for authorization decisions, anchoring observability capture and enforcement out-of-band at mediating gateways, tool interfaces, and infrastructure enforcement planes independently of the supervised agent's mutable internal state.<a href="#section-8-1.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-8-1.2">
+          <p id="section-8-1.2.1"><strong>Management and Trust Boundaries:</strong> Supervisory control and intervention <span class="bcp14">MUST</span> apply only to agents operating on infrastructure under the operator's accountability or across administrative domains under an explicit trust and bounded delegation relationship. Implementations <span class="bcp14">MUST</span> reject unauthorized external intervention attempts into agents operated by another entity.<a href="#section-8-1.2.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-8-1.3">
+          <p id="section-8-1.3.1"><strong>Securing Supervisory and Intervention Control Channels:</strong> Because a channel capable of pausing, constraining, redirecting, or terminating autonomous agents is itself a high-value attack target, all supervisory and intervention control channels <span class="bcp14">MUST</span> enforce strong authentication, authorization, integrity, and replay protection.<a href="#section-8-1.3.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-8-1.4">
+          <p id="section-8-1.4.1"><strong>Privacy and Anti-Surveillance (<span>[<a href="#RFC7258" class="cite xref">RFC7258</a>]</span>):</strong> ICON governs autonomous software agents operating on managed infrastructure and <span class="bcp14">MUST NOT</span> be designed or deployed as a mechanism for pervasive monitoring or surveillance of human users, employees, or end-user communications. In accordance with <span>[<a href="#RFC7258" class="cite xref">RFC7258</a>]</span>, observability pipelines <span class="bcp14">MUST</span> enforce data minimization -- scoping telemetry strictly to agent identity, delegated authority, tool/resource actions, and policy enforcement decisions while excluding general human activity and unnecessary payload content.<a href="#section-8-1.4.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-8-1.5">
+          <p id="section-8-1.5.1"><strong>Secret Redaction and Metadata Hygiene:</strong> As demonstrated by <code>handover</code> (<code>secrets_in_trace=0</code>) and <code>agentops</code> key-based redaction, observability pipelines <span class="bcp14">MUST</span> scrub credentials and subscriber identifiers before crossing supervisory boundaries, recognizing that key-name filtering alone does not catch arbitrary free-text secrets.<a href="#section-8-1.5.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-8-1.6">
+          <p id="section-8-1.6.1"><strong>Independent Record Integrity and Per-Check Fidelity:</strong> Audit and decision records <span class="bcp14">MUST</span> be written to storage outside the supervised agent's write authority. Refusals and enforcement collapses <span class="bcp14">MUST</span> be logged with the same structural fidelity as admitted actions, explicitly recording per-check execution status (<code>passed</code>, <code>failed</code>, <code>not reached</code>, or <code>unknown</code>) so missing checks are never mistaken for verified passes.<a href="#section-8-1.6.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="section-8-1.7">
+          <p id="section-8-1.7.1"><strong>Dual Custody and Durable Replay Protection:</strong> Consequence tiers (<code>CRITICAL_IRREVERSIBLE</code>) <span class="bcp14">SHOULD</span> require multi-party quorum signatures (at least two distinct signers) and fail closed on quorum failure. Production enforcement gates <span class="bcp14">MUST</span> persist monotonic nonce/epoch state across restarts and model bounded clock skew across distributed components.<a href="#section-8-1.7.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
+</section>
+</div>
+<div id="iana-considerations">
+<section id="section-9">
+      <h2 id="name-iana-considerations">
+<a href="#section-9" class="section-number selfRef">9. </a><a href="#name-iana-considerations" class="section-name selfRef">IANA Considerations</a>
+      </h2>
+<p id="section-9-1">This document is an Informational architecture and Hackathon findings draft and makes no requests of IANA.<a href="#section-9-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-combined-references">
+<section id="section-10">
+      <h2 id="name-references">
+<a href="#section-10" class="section-number selfRef">10. </a><a href="#name-references" class="section-name selfRef">References</a>
+      </h2>
+<div id="sec-normative-references">
+<section id="section-10.1">
+        <h3 id="name-normative-references">
+<a href="#section-10.1" class="section-number selfRef">10.1. </a><a href="#name-normative-references" class="section-name selfRef">Normative References</a>
+        </h3>
+<dl class="references">
+<dt id="RFC2119">[RFC2119]</dt>
+        <dd>
+<span class="refAuthor">Bradner, S.</span>, <span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc2119">https://www.rfc-editor.org/rfc/rfc2119</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC8174">[RFC8174]</dt>
+      <dd>
+<span class="refAuthor">Leiba, B.</span>, <span class="refTitle">"Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 8174</span>, <span class="seriesInfo">DOI 10.17487/RFC8174</span>, <time datetime="2017-05" class="refDate">May 2017</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8174">https://www.rfc-editor.org/rfc/rfc8174</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+</dl>
+</section>
+</div>
+<div id="sec-informative-references">
+<section id="section-10.2">
+        <h3 id="name-informative-references">
+<a href="#section-10.2" class="section-number selfRef">10.2. </a><a href="#name-informative-references" class="section-name selfRef">Informative References</a>
+        </h3>
+<dl class="references">
+<dt id="I-D.c4tz-marc">[I-D.c4tz-marc]</dt>
+        <dd>
+<span class="refAuthor">c4tz</span>, <span class="refTitle">"MARC: A Control and Uncertainty Disclosure Profile for Generative Models and Agents"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-c4tz-marc-03</span>, <time datetime="2026-10-04" class="refDate">4 October 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-c4tz-marc-03">https://datatracker.ietf.org/doc/html/draft-c4tz-marc-03</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="I-D.contreras-bpm-ai-agent-benchmarking">[I-D.contreras-bpm-ai-agent-benchmarking]</dt>
+        <dd>
+<span class="refAuthor">Contreras, L. M.</span> and <span class="refAuthor">Q. Wu</span>, <span class="refTitle">"Benchmarking Methodology for AI Agents in Network Operations"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-contreras-bpm-ai-agent-benchmarking-00</span>, <time datetime="2026-11-01" class="refDate">1 November 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-contreras-bpm-ai-agent-benchmarking-00">https://datatracker.ietf.org/doc/html/draft-contreras-bpm-ai-agent-benchmarking-00</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="I-D.mcw-opsawg-icon-requirements">[I-D.mcw-opsawg-icon-requirements]</dt>
+        <dd>
+<span class="refAuthor">Wu, Q.</span>, <span class="refAuthor">Ceccarelli, D.</span>, <span class="refAuthor">Contreras, L. M.</span>, <span class="refAuthor">King, D.</span>, <span class="refAuthor">Fioccola, G.</span>, and <span class="refAuthor">C. Zhou</span>, <span class="refTitle">"Architecture and Requirements for Autonomous Agent Observability, Control and Intervention"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-mcw-opsawg-icon-requirements-05</span>, <time datetime="2026-12-27" class="refDate">27 December 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-mcw-opsawg-icon-requirements-05">https://datatracker.ietf.org/doc/html/draft-mcw-opsawg-icon-requirements-05</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="I-D.pei-opsawg-agentops-observability">[I-D.pei-opsawg-agentops-observability]</dt>
+        <dd>
+<span class="refAuthor">Pei, C.</span>, <span class="refAuthor">Wang, Z.</span>, and <span class="refAuthor">J. Li</span>, <span class="refTitle">"AgentOps Observability for Failure Detection and Attribution"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-pei-opsawg-agentops-observability-00</span>, <time datetime="2026-07-21" class="refDate">21 July 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-pei-opsawg-agentops-observability-00">https://datatracker.ietf.org/doc/html/draft-pei-opsawg-agentops-observability-00</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="I-D.wnd-opsawg-icon-ps">[I-D.wnd-opsawg-icon-ps]</dt>
+        <dd>
+<span class="refAuthor">Wu, Q.</span>, <span class="refAuthor">Ceccarelli, D.</span>, <span class="refAuthor">Li, Z.</span>, <span class="refAuthor">Contreras, L. M.</span>, and <span class="refAuthor">D. King</span>, <span class="refTitle">"Problem Statement for Autonomous Agent Observability, Intervention and Control (I&amp;C) in Multi-Agent Autonomous Networks"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-wnd-opsawg-icon-ps-02</span>, <time datetime="2026-11-16" class="refDate">16 November 2026</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-wnd-opsawg-icon-ps-02">https://datatracker.ietf.org/doc/html/draft-wnd-opsawg-icon-ps-02</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="ICON-USE-CASES">[ICON-USE-CASES]</dt>
+        <dd>
+<span class="refAuthor">Zhou, C.</span>, <span class="refAuthor">Rokui, R.</span>, <span class="refAuthor">King, D.</span>, <span class="refAuthor">Jin, M.</span>, <span class="refAuthor">Prabhu, S.</span>, and <span class="refAuthor">J. Zhao</span>, <span class="refTitle">"Use Cases for Agent Observability, Intervention and Control"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-king-icon-use-cases-latest</span>, <time datetime="2026-12-25" class="refDate">25 December 2026</time>, <span>&lt;<a href="https://billwuqin.github.io/ICON-Use-Case/draft-king-icon-use-cases.txt">https://billwuqin.github.io/ICON-Use-Case/draft-king-icon-use-cases.txt</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC7258">[RFC7258]</dt>
+        <dd>
+<span class="refAuthor">Farrell, S.</span> and <span class="refAuthor">H. Tschofenig</span>, <span class="refTitle">"Pervasive Monitoring Is an Attack"</span>, <span class="seriesInfo">BCP 188</span>, <span class="seriesInfo">RFC 7258</span>, <span class="seriesInfo">DOI 10.17487/RFC7258</span>, <time datetime="2014-05" class="refDate">May 2014</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc7258">https://www.rfc-editor.org/rfc/rfc7258</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC8032">[RFC8032]</dt>
+        <dd>
+<span class="refAuthor">Josefsson, S.</span> and <span class="refAuthor">I. Liusvaara</span>, <span class="refTitle">"Edwards-Curve Digital Signature Algorithm (EdDSA)"</span>, <span class="seriesInfo">RFC 8032</span>, <span class="seriesInfo">DOI 10.17487/RFC8032</span>, <time datetime="2017-01" class="refDate">January 2017</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8032">https://www.rfc-editor.org/rfc/rfc8032</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC8949">[RFC8949]</dt>
+      <dd>
+<span class="refAuthor">Bormann, C.</span> and <span class="refAuthor">P. Hoffman</span>, <span class="refTitle">"Concise Binary Object Representation (CBOR)"</span>, <span class="seriesInfo">STD 94</span>, <span class="seriesInfo">RFC 8949</span>, <span class="seriesInfo">DOI 10.17487/RFC8949</span>, <time datetime="2020-12" class="refDate">December 2020</time>, <span>&lt;<a href="https://www.rfc-editor.org/rfc/rfc8949">https://www.rfc-editor.org/rfc/rfc8949</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+</dl>
+</section>
+</div>
+</section>
+</div>
+<div id="mapping-to-icon-bof-agenda-hackathon-findings-slot">
+<section id="appendix-A">
+      <h2 id="name-mapping-to-icon-bof-agenda-">
+<a href="#appendix-A" class="section-number selfRef">Appendix A. </a><a href="#name-mapping-to-icon-bof-agenda-" class="section-name selfRef">Mapping to ICON BoF Agenda (<code>Hackathon Findings</code> Slot)</a>
+      </h2>
+<p id="appendix-A-1"><em>(Working BoF planning appendix for the Tuesday, January 5, 2027 ICON BoF planning call -- to be trimmed or moved to slides prior to <code>-00</code> Datatracker upload.)</em><a href="#appendix-A-1" class="pilcrow">¶</a></p>
+<p id="appendix-A-2">Target slot in <code>bofreq-wu-icon</code>: <strong><code>* nn min Hackathon findings and what existing mechanisms provide</code></strong> (10--15 minutes).<a href="#appendix-A-2" class="pilcrow">¶</a></p>
+<ol start="1" type="1" class="normal type-1" id="appendix-A-3">
+<li id="appendix-A-3.1">
+          <p id="appendix-A-3.1.1"><strong>Slide 1 -- Running Code Snapshot (4 Independent Prototypes, 0 External Dependencies):</strong> <code>agentops</code> (<code>PR #9</code>), <code>MARC</code> (<code>draft-c4tz-marc</code>), <code>control_plane</code> (<code>PR #10</code>/<code>#12</code>, verbs <code>QUERY_NEIGHBOR</code>/<code>APPLY_RATE_LIMIT</code>/<code>APPLY_ACL</code>), <code>ietf-icon-agent-handover</code> (<code>PR #11</code>, cited as generic <code>I1</code>/<code>I2</code> state-machine validation).<a href="#appendix-A-3.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li id="appendix-A-3.2">
+          <p id="appendix-A-3.2.1"><strong>Slide 2 -- Implementation Architecture &amp; Case 4 Proof (<code>PR #12</code>, <code>32/32</code> PASS):</strong> Visual of Figure 1 (Supervisory vs. Enforcement Plane) + live Case 4 (<code>detect-human-approval-bypass</code>): valid MARC <code>ANSWER</code> vs. external policy <code>ESCALATE</code> -&gt; <code>VERB_MISMATCH</code> -&gt; <code>PRIOR_COLLAPSE</code>, MARC record preserved intact, and replay proof showing <code>ed25519.verify</code> was <strong>not reached</strong> (<code>0</code> calls) rather than failed or verified -- motivating Deliverable 2's per-check attempt/result model.<a href="#appendix-A-3.2.1" class="pilcrow">¶</a></p>
+</li>
+        <li id="appendix-A-3.3">
+          <p id="appendix-A-3.3.1"><strong>Slide 3 -- What Existing Mechanisms Already Provide (and Why SDKs Are Not Enough):</strong> Telemetry profiles/bindings (OTel/AAIF), AuthN/AuthZ (OAuth/WIMSE), Policy Engines (OPA/Rego, Cedar), Device Config (NETCONF/YANG), Cooperative Agent Messaging (AGENTPROTO/A2A/MCP) vs. cross-vendor on-the-wire governance.<a href="#appendix-A-3.3.1" class="pilcrow">¶</a></p>
+</li>
+        <li id="appendix-A-3.4">
+          <p id="appendix-A-3.4.1"><strong>Slide 4 -- Five Concrete Interop Gaps Discovered in Running Code:</strong> Independent non-agent-editable evidence + per-check status; exact-action binding + non-cooperative collapse + control-channel security; async staleness / <code>Target</code>/<code>Scope</code>/<code>Guarantee</code> (<code>I1</code>/<code>D19</code>/<code>I2</code> reservation) / <code>INCONCLUSIVE</code>; execution restore vs. domain compensating action; read-boundary/missing-evidence/restart/clock-skew seams.<a href="#appendix-A-3.4.1" class="pilcrow">¶</a></p>
+</li>
+        <li id="appendix-A-3.5">
+          <p id="appendix-A-3.5.1"><strong>Slide 5 -- Reusability Boundary, Charter Mapping, &amp; IETF 128 Network Effector Target:</strong> Crisp Reuse As-Is vs. Standardize in ICON split (aligned with PRs #37/#38/#39/#41/#42 and <span>[<a href="#RFC7258" class="cite xref">RFC7258</a>]</span>), Table 4 mapping to Deliverables 1--4, and the IETF 128 E2E demo anchored on <span>[<a href="#ICON-USE-CASES" class="cite xref">ICON-USE-CASES</a>]</span> Section 3.1.2 (authorized <code>APPLY_ACL</code> with lost ACK -&gt; coordinated agent checkpoint rollback + independent network state verification).<a href="#appendix-A-3.5.1" class="pilcrow">¶</a></p>
+</li>
+      </ol>
+</section>
+</div>
+<div id="verified-hackathon-code-and-fixture-references">
+<section id="appendix-B">
+      <h2 id="name-verified-hackathon-code-and">
+<a href="#appendix-B" class="section-number selfRef">Appendix B. </a><a href="#name-verified-hackathon-code-and" class="section-name selfRef">Verified Hackathon Code and Fixture References</a>
+      </h2>
+<p id="appendix-B-1"><em>(Commit-pinned references for reviewer reproduction ahead of IETF 128.)</em><a href="#appendix-B-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="appendix-B-2.1">
+          <p id="appendix-B-2.1.1"><strong>Shared MARC / ICON Supervisory Lifecycle Fixture:</strong> <code>https://github.com/c4tzzz/MARC/blob/793d0cd75a7541373e0363309888423aa118b117/interoperability/icon-supervisory-lifecycle.json</code><a href="#appendix-B-2.1.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="appendix-B-2.2">
+          <p id="appendix-B-2.2.1"><strong>Control &amp; Enforcement Plane Gate Tests (<code>PR #12</code>):</strong> <code>https://github.com/billwuqin/Agent-Observability-Intervention-Control/blob/f3a1e5e129b448be3389f6f90cc4e21572c8af47/Hackathon/IETF%20127/running%20code/control_plane/tests/test_marc_lifecycle.py</code><a href="#appendix-B-2.2.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="appendix-B-2.3">
+          <p id="appendix-B-2.3.1"><strong>ICON Draft Charter Proposal (Baseline &amp; IAB Review PR #41):</strong> <code>https://github.com/billwuqin/Agent-Observability-Intervention-Control/blob/main/ICON-Draft-Charter-Proposal.md</code><a href="#appendix-B-2.3.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="appendix-B-2.4">
+          <p id="appendix-B-2.4.1"><strong>ICON Use Cases Editor's Copy (Section 3.1.2 Coordinated Rollback):</strong> <code>https://billwuqin.github.io/ICON-Use-Case/draft-king-icon-use-cases.txt</code><a href="#appendix-B-2.4.1" class="pilcrow">¶</a></p>
+</li>
+        <li class="normal" id="appendix-B-2.5">
+          <p id="appendix-B-2.5.1"><strong>A2A Protocol Specification (Artifact Correlation Reference):</strong> <code>https://a2a-protocol.org/latest/specification/</code><a href="#appendix-B-2.5.1" class="pilcrow">¶</a></p>
+</li>
+      </ul>
+</section>
+</div>
+<div id="acknowledgments">
+<section id="appendix-C">
+      <h2 id="name-acknowledgments">
+<a href="#name-acknowledgments" class="section-name selfRef">Acknowledgments</a>
+      </h2>
+<p id="appendix-C-1">The authors thank Qin Wu, Daniel King, Dhruv Dhody, Adrian Farrel, Giuseppe Fioccola, Arashmid Akhavain, Hesham Moussa, Shailesh Prabhu, Swamynathan B, Parisa Foroughi, Laurent Ciavaglia, Daniele Ceccarelli, Reza Rokui, Diego R. Lopez, Luis M. Contreras, Zhenqiang Li, Cheng Zhou, Danyang Chen, Zhao Jing, Venkat Chintha, and Hesham ElBakoury for reviews, discussions, and Hackathon collaboration across the ICON community, as well as the authors of the IETF 127 <code>agentops</code> and <code>ietf-icon-agent-handover</code> prototypes whose open-source running code anchored these findings.<a href="#appendix-C-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="authors-addresses">
+<section id="appendix-D">
+      <h2 id="name-authors-addresses">
+<a href="#name-authors-addresses" class="section-name selfRef">Authors' Addresses</a>
+      </h2>
+<address class="vcard">
+        <div dir="auto" class="left"><span class="fn nameRole">Justin D. Kintzele</span></div>
+<div dir="auto" class="left"><span class="org">J Diesel NY, LLC</span></div>
+<div class="email">
+<span>Email:</span>
+<a href="mailto:jkintzele@jdieselny.com" class="email">jkintzele@jdieselny.com</a>
+</div>
+</address>
+<address class="vcard">
+        <div dir="auto" class="left"><span class="fn nameRole">Anton M.</span></div>
+<div dir="auto" class="left"><span class="org">Independent</span></div>
+<div class="email">
+<span>Email:</span>
+<a href="mailto:c4tzzzz@proton.me" class="email">c4tzzzz@proton.me</a>
+</div>
+</address>
+</section>
+</div>
+<script>const toc = document.getElementById("toc");
+toc.querySelector("h2").addEventListener("click", e => {
+  toc.classList.toggle("active");
+});
+toc.querySelector("nav").addEventListener("click", e => {
+  toc.classList.remove("active");
+});
+</script>
+</body>
+</html>
