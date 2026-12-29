@@ -24,14 +24,11 @@ author:
     name: Justin D. Kintzele
     org: J Diesel NY, LLC
     email: jkintzele@jdieselny.com
-  - ins: A. M.
+  - initials: A.
+    surname: M.
     name: Anton M.
     org: Independent
     email: c4tzzzz@proton.me
-
-normative:
-  RFC2119:
-  RFC8174:
 
 informative:
   RFC7258:
@@ -45,12 +42,12 @@ informative:
   ICON-USE-CASES:
     title: "Use Cases for Agent Observability, Intervention and Control"
     author:
-      - ins: C. Zhou
-      - ins: R. Rokui
-      - ins: D. King
-      - ins: M. Jin
-      - ins: S. Prabhu
-      - ins: J. Zhao
+      - name: C. Zhou
+      - name: R. Rokui
+      - name: D. King
+      - name: M. Jin
+      - name: S. Prabhu
+      - name: J. Zhao
     date: 2026-12-25
     target: https://billwuqin.github.io/ICON-Use-Case/draft-king-icon-use-cases.txt
     seriesinfo:
@@ -100,8 +97,6 @@ This document uses terminology from {{I-D.mcw-opsawg-icon-requirements}} and cla
 * **Control Gate (Enforcement Plane):** A deterministic, non-LLM decision point sitting between an agent's proposal and a managed resource or effector that admits only authorized exact actions and fails closed on violation.
 * **Runtime Intervention:** An asynchronous supervisory directive (`PAUSE`, `RESUME`, `CONSTRAIN`, `REDIRECT`, `CANCEL`, `CHECKPOINT`, or `ROLLBACK_REQUEST`) issued independently of the agent's internal reasoning loop over an authenticated, integrity- and replay-protected control channel.
 * **Compensating Action:** A domain-specific task or management operation (e.g., NETCONF configuration rollback or ACL reversal) executed through existing management mechanisms to mitigate side effects of an operation that has already taken effect.
-
----
 
 # Reference Implementation Architecture
 
@@ -175,8 +170,6 @@ Four structural properties emerged independently across the prototypes and form 
 3. **Deterministic, Non-LLM Enforcement at the Boundary:** Neither `control_plane` nor `handover`'s policy evaluator invokes an LLM on the enforcement path. In-process verification of canonical CBOR decoding, schema validation, content-ID recomputation, and all five binding checks completes in tens of microseconds (median 34 us, worst-case 229 us against a 5,000 us guardrail in `control_plane`'s verification suite) -- proving deterministic enforcement is not a latency bottleneck relative to downstream tool or network device I/O.
 4. **Explicit Split Between Pre-Execution Control and Runtime Intervention:** `ietf-icon-agent-handover` cleanly separates synchronous admission (`allow`, `refuse`, `needs_approval` `H1`) from asynchronous operator intervention (`I1` pause, `I2` rollback after a failed acknowledgment, `I3` plan replacement). Conflating the two obscures whether a change was blocked before side effects occurred or compensated after partial execution.
 
----
-
 # Hackathon Prototype Profiles and Evidence Summary
 
 Each prototype is a self-contained, reproducible Python 3.10+ reference implementation with zero external runtime dependencies, zero external credentials, and explicit documentation of scope limits.
@@ -240,8 +233,6 @@ A task can contain several decisions. If a carrier attaches only the most recent
   * **Probes Stopped Before Side Effects:** Pre-execution control recorded `allow=11`, `refuse=7`, `needs_approval=1`, catching `3/3` boundary probes before any underlying resource state mutated.
   * **Pause vs. In-Flight Reservation and Rollback After Failed Acknowledgment:** `I1` paused new agent work, yet at `D19` the previous unacknowledged operation (`D16`) still held an active reservation; `I2` released that reservation when the simulator restored checkpoint `cp-D16` (`allow_still_in_effect=10`, `allow_rolled_back=1`, `checkpoint.restored=1`, `sessions_split=0`, `secrets_in_trace=0`). This exact pause-versus-unacknowledged-effect mechanics generalizes directly to network configuration rollback in {{ICON-USE-CASES}} Section 3.1.2.
 
----
-
 # Cross-Prototype Interoperability Verification
 
 To test whether independently authored Hackathon prototypes interoperate across the Supervisory/Enforcement boundary without rewriting each other's schemas, `PR #12` integrated the published `MARC` supervisory lifecycle fixture (`interoperability/icon-supervisory-lifecycle.json`, referencing `draft-c4tz-marc-03` and `draft-mcw-opsawg-icon-requirements-04`, with a source URL added in the gate copy) directly into `control_plane`'s test suite (`32/32` unit tests PASS; `verify.py` `5/5` PASS). The requirement labels below are those associated with each case in the fixture; the tests cover only part of each listed requirement.
@@ -304,8 +295,6 @@ In this single end-to-end integration seam joining an `AgentOps` trajectory trac
    * Pausing the agent, restoring the agent's internal checkpoint, and downgrading its authorization scope (`Execute -> Read-Only`) still leaves open whether the network configuration on the device was applied or restored (`NETCONF Rollback`).
    * The workflow explicitly correlates four records: (a) the original `MARC` decision assertion, (b) the `control_plane` admission and per-check enforcement outcome, (c) the `AgentOps` supervisory/intervention trace (separating the supervisor's pause/rollback acknowledgment from the next attempted agent step), and (d) the **independently observed network device state** (reporting confirmed network restoration separately from agent checkpoint restoration, or reporting an explicit `INCONCLUSIVE` / evidentiary gap if device state cannot be observed).
 
----
-
 # What Existing Mechanisms Already Provide
 
 A central question for any WG-forming BoF is whether existing protocols, telemetry pipelines, and policy engines already solve the problem -- and why single-vendor SDKs or point-to-point adapters are insufficient. Hackathon experience confirmed that ICON MUST reuse -- and MUST NOT duplicate -- five established mechanism families, defining minimal IETF-standardized governance semantics, profiles/bindings, and on-the-wire supervisory interfaces only where cross-vendor gaps are demonstrated:
@@ -318,8 +307,6 @@ A central question for any WG-forming BoF is whether existing protocols, telemet
 | **Device Config & Network Telemetry** (NETCONF, RESTCONF, YANG-Push, IPFIX, BMP) | Underlying network state observation, device configuration push, and domain-specific configuration rollback/compensation. | Domain management protocols actuate or observe network elements; they do not define cross-vendor agent lifecycle models, agent pause/redirect signals, or non-agent-editable supervisory intent records. |
 | **Agent Transport & Task Messaging** (AGENTPROTO, A2A, MCP) | Cooperative agent-to-agent dialog, handoff carriage, and tool invocation plumbing. | Cooperative messaging protocols explicitly place external supervisory enforcement against non-cooperative agents, independent audit evidence, and out-of-band operator intervention outside their scope. |
 {: #tab-reuse title="What Existing Mechanisms Already Provide vs. Remaining Supervisory Gaps"}
-
----
 
 # Demonstrated Interoperability Gaps From Running Code
 
@@ -354,8 +341,6 @@ Running code and distributed-tracing evidence (including recent asynchronous cri
 * **Explicitly Marked Missing Evidence:** Silently ignoring dropped spans, uncollected effector invocation logs, or missing telemetry distorts attribution. Both `agentops` (`missing_evidence` abstention) and CPA2 (synthesizing explicitly marked hypothetical gaps) show that observability models MUST represent missing or uncollected telemetry explicitly rather than collapsing it into "no anomaly" or "no effect."
 * **Restart-Safe Replay Protection:** `control_plane`'s in-memory nonce ledger protects a live process, but durable cross-restart replay protection and distinguishing "not processed" from "cannot determine whether processed" across intermittent links or unacknowledged requests require explicit persistence/epoch semantics.
 * **Distributed Clock Skew and Anchored Time:** Absolute integer validity windows (`issued_at` / `expires_at`) without anchored relative skew measurement, bounded skew tolerance, or monotonic epoch/generation fencing cause false refusals and distorted causal timelines across unsynchronized multi-vendor components.
-
----
 
 # Reusability Boundary and Mapping to ICON Charter Deliverables
 
@@ -403,8 +388,6 @@ Case 4 illustrates a foundational distinction for the event model: the verb chec
 
 The `AgentOps` diagnostic routine declined to assign a cause in one of six failed scenarios because evidence was missing. The same operational problem arises when a network controller applies an authorized ACL change whose acknowledgment is lost: before retrying or declaring rollback complete, the operator needs independent verification of what the network element actually holds. Likewise, `control_plane` keeps its monotonic nonce state in memory; restart-safe replay protection and clock skew across independently operated components remain critical deployment considerations alongside control-channel protection and {{RFC7258}} anti-surveillance constraints.
 
----
-
 # Security, Privacy, and Operational Considerations
 
 * **Non-Cooperative Agent Threat Model and Zero-Trust Telemetry:** ICON does not assume well-behaved or cooperative agents. Supervisory and enforcement components MUST treat all agent-emitted telemetry (including `MARC` assertions and self-reported task completion) as untrusted input for authorization decisions, anchoring observability capture and enforcement out-of-band at mediating gateways, tool interfaces, and infrastructure enforcement planes independently of the supervised agent's mutable internal state.
@@ -415,15 +398,13 @@ The `AgentOps` diagnostic routine declined to assign a cause in one of six faile
 * **Independent Record Integrity and Per-Check Fidelity:** Audit and decision records MUST be written to storage outside the supervised agent's write authority. Refusals and enforcement collapses MUST be logged with the same structural fidelity as admitted actions, explicitly recording per-check execution status (`passed`, `failed`, `not reached`, or `unknown`) so missing checks are never mistaken for verified passes.
 * **Dual Custody and Durable Replay Protection:** Consequence tiers (`CRITICAL_IRREVERSIBLE`) SHOULD require multi-party quorum signatures (at least two distinct signers) and fail closed on quorum failure. Production enforcement gates MUST persist monotonic nonce/epoch state across restarts and model bounded clock skew across distributed components.
 
----
-
 # IANA Considerations
 
 This document is an Informational architecture and Hackathon findings draft and makes no requests of IANA.
 
----
+--- back
 
-# Appendix A. Mapping to ICON BoF Agenda (`Hackathon Findings` Slot)
+# Mapping to ICON BoF Agenda (`Hackathon Findings` Slot)
 
 *(Working BoF planning appendix for the Tuesday, January 5, 2027 ICON BoF planning call -- to be trimmed or moved to slides prior to `-00` Datatracker upload.)*
 
@@ -435,9 +416,7 @@ Target slot in `bofreq-wu-icon`: **`* nn min Hackathon findings and what existin
 4. **Slide 4 -- Five Concrete Interop Gaps Discovered in Running Code:** Independent non-agent-editable evidence + per-check status; exact-action binding + non-cooperative collapse + control-channel security; async staleness / `Target`/`Scope`/`Guarantee` (`I1`/`D19`/`I2` reservation) / `INCONCLUSIVE`; execution restore vs. domain compensating action; read-boundary/missing-evidence/restart/clock-skew seams.
 5. **Slide 5 -- Reusability Boundary, Charter Mapping, & IETF 128 Network Effector Target:** Crisp Reuse As-Is vs. Standardize in ICON split (aligned with PRs #37/#38/#39/#41/#42 and {{RFC7258}}), Table 4 mapping to Deliverables 1--4, and the IETF 128 E2E demo anchored on {{ICON-USE-CASES}} Section 3.1.2 (authorized `APPLY_ACL` with lost ACK -> coordinated agent checkpoint rollback + independent network state verification).
 
----
-
-# Appendix B. Verified Hackathon Code and Fixture References
+# Verified Hackathon Code and Fixture References
 
 *(Commit-pinned references for reviewer reproduction ahead of IETF 128.)*
 
@@ -447,8 +426,7 @@ Target slot in `bofreq-wu-icon`: **`* nn min Hackathon findings and what existin
 * **ICON Use Cases Editor's Copy (Section 3.1.2 Coordinated Rollback):** `https://billwuqin.github.io/ICON-Use-Case/draft-king-icon-use-cases.txt`
 * **A2A Protocol Specification (Artifact Correlation Reference):** `https://a2a-protocol.org/latest/specification/`
 
----
-
 # Acknowledgments
+{: numbered="false"}
 
 The authors thank Qin Wu, Daniel King, Dhruv Dhody, Adrian Farrel, Giuseppe Fioccola, Arashmid Akhavain, Hesham Moussa, Shailesh Prabhu, Swamynathan B, Parisa Foroughi, Laurent Ciavaglia, Daniele Ceccarelli, Reza Rokui, Diego R. Lopez, Luis M. Contreras, Zhenqiang Li, Cheng Zhou, Danyang Chen, Zhao Jing, Venkat Chintha, and Hesham ElBakoury for reviews, discussions, and Hackathon collaboration across the ICON community, as well as the authors of the IETF 127 `agentops` and `ietf-icon-agent-handover` prototypes whose open-source running code anchored these findings.
