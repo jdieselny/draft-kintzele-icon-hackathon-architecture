@@ -104,7 +104,7 @@ This document uses terminology from {{I-D.mcw-opsawg-icon-requirements}} and cla
 
 A management boundary is crossed when agent execution, delegation, or tool invocations span distinct administrative domains. Within this architecture, supervision applies only where an operator governs managed, external, or unmanaged agents acting on infrastructure under that operator's accountability, or where federated supervisory planes coordinate across administrative domains under explicitly delegated, bounded authority. Unilateral supervisory intervention by an unauthorized external party into an agent operated by another entity without an explicit trust and delegation relationship is explicitly out of scope.
 
-```text
+~~~~
 +===================================================================+
 |                         HUMAN OVERSIGHT                           |
 | Approval (H1) | Escalation Review | Pause/Rollback/Redirect (I*)  |
@@ -158,7 +158,7 @@ A management boundary is crossed when agent execution, delegation, or tool invoc
                                   v
             Managed Infrastructure / Tools / External APIs
         (NETCONF / RESTCONF / YANG / Domain Controllers / APIs)
-```
+~~~~
 {: #fig-arch title="Four-Component ICON Implementation Architecture Synthesized from IETF 127 Hackathon Code"}
 
 ## Architectural Invariants Validated in Code
@@ -237,7 +237,7 @@ A task can contain several decisions. If a carrier attaches only the most recent
 
 To test whether independently authored Hackathon prototypes interoperate across the Supervisory/Enforcement boundary without rewriting each other's schemas, `PR #12` integrated the published `MARC` supervisory lifecycle fixture (`interoperability/icon-supervisory-lifecycle.json`, referencing `draft-c4tz-marc-03` and `draft-mcw-opsawg-icon-requirements-04`, with a source URL added in the gate copy) directly into `control_plane`'s test suite (`32/32` unit tests PASS; `verify.py` `5/5` PASS). The requirement labels below are those associated with each case in the fixture; the tests cover only part of each listed requirement.
 
-| Case | Case ID | Producer (`MARC`) | Policy (`required_action`) | Gate Outcome | Fixture Requirement Labels |
+| Case | Case ID | Producer (MARC) | Policy (required_action) | Gate Outcome | Fixture Requirement Labels |
 |---|---|---|---|---|---|
 | 1 | `clarify-missing-intent-detail` | `CLARIFY` | `CLARIFY` | `admit` (`ALLOWED`) | `OBS-2`, `OBS-4`, `CTL-13`, `INT-4` |
 | 2 | `escalate-for-human-approval` | `ESCALATE` | `ESCALATE` | `admit` (`ALLOWED`) | `OBS-4`, `CTL-8`, `INT-3` |
@@ -255,12 +255,12 @@ The `MARC-Core` objects in cases 3 and 4 differ only in `decision_id` (`icon-ans
 
 The gate test executes two independent attempts for case 4 on fresh gates, then repeats the request on the second gate to verify monotonic collapse:
 
-```text
+~~~~
 Fresh gate A   ANSWER without a receipt       MISSING_RECEIPT
 
 Fresh gate B   ANSWER with ESCALATE receipt   VERB_MISMATCH
 Same gate B    subsequent ANSWER attempt      PRIOR_COLLAPSE
-```
+~~~~
 {: #fig-case4-seq title="Case 4 Gate Evaluation Sequence (test_marc_lifecycle.py)"}
 
 The gate test ends at the admission decision and has no downstream effector. A separate step in the test signs and verifies a denial summary with public RFC 8032 test material. The gate's own audit entry records the attempted verb (`ANSWER`) and refusal reason (`VERB_MISMATCH`), with a `null` `audit_digest` on refusal.
@@ -269,7 +269,7 @@ The gate test ends at the admission decision and has no downstream effector. A s
 
 In the `control_plane` implementation (`gate.py`), `evaluate_envelope` parses the receipt and `evaluate_action` compares the principal, target URI, and verb in that exact order after computing the SHA-256 request digest. On the second trial in case 4 (Fresh gate B), the verb comparison fails (`receipt.verb == "ESCALATE"` vs. attempted `"ANSWER"`). The gate collapses and returns before comparing the computed digest with `receipt.payload_sha256` or checking the TTL/time window, monotonic nonce, signer quorum count, or Ed25519 signature:
 
-| Selected Gate Check | Case 3 (`authorized-answer`) | Case 4, Fresh Gate B (`detect-human-approval-bypass`) |
+| Selected Gate Check | Case 3 (authorized-answer) | Case 4, Fresh Gate B (detect-human-approval-bypass) |
 |---|---|---|
 | Principal and target URI | `passed` | `passed` |
 | Verb | `passed` | `failed` (`VERB_MISMATCH`) |
