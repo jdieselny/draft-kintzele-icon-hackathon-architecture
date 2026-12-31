@@ -5,8 +5,8 @@
 Network Working Group                                     J. D. Kintzele
 Internet-Draft                                          J Diesel NY, LLC
 Intended status: Informational                                     A. M.
-Expires: 2 July 2027                                         Independent
-                                                        29 December 2026
+Expires: 4 July 2027                                         Independent
+                                                        31 December 2026
 
 
     Implementation Architecture and IETF 127 Hackathon Findings for
@@ -32,12 +32,13 @@ Abstract
    rollback validation (ietf-icon-agent-handover).  It demonstrates how
    these components compose cleanly across the ICON Supervisory and
    Enforcement Planes, clarifies what existing mechanisms (such as
-   OpenTelemetry, OAuth/WIMSE, OPA/Cedar, NETCONF/YANG, and cooperative
-   agent messaging protocols) already provide, documents five concrete
-   interoperability gaps -- including distinguishing failed, unreached,
-   and unknown authorization checks -- observed in running code, and
-   outlines a network-operations end-to-end demo anchored on coordinated
-   network-state and agent-state rollback for IETF 128.
+   OpenTelemetry, OAuth/WIMSE, OPA/Cedar, AUDIT, NETCONF/YANG, and
+   cooperative agent messaging protocols) already provide, documents
+   five concrete interoperability gaps -- including distinguishing
+   failed, unreached, and unknown authorization checks -- observed in
+   running code, and outlines a network-operations end-to-end demo
+   anchored on coordinated network-state and agent-state rollback for
+   IETF 128.
 
 Status of This Memo
 
@@ -54,7 +55,7 @@ Status of This Memo
    time.  It is inappropriate to use Internet-Drafts as reference
    material or to cite them other than as "work in progress."
 
-   This Internet-Draft will expire on 2 July 2027.
+   This Internet-Draft will expire on 4 July 2027.
 
 Copyright Notice
 
@@ -110,7 +111,7 @@ Table of Contents
        7.2.1.  Deliverable 1: Architecture (Scope 1)
        7.2.2.  Deliverable 2: Agent Observability Data Model (Scope 2)
        7.2.3.  Deliverable 3: Agent Control and Runtime Intervention
-               Protocol (Scopes 3 and 4)
+               Mechanisms (Scopes 3 and 4)
        7.2.4.  Deliverable 4: Operational, Privacy, and Security
                Considerations
    8.  Security, Privacy, and Operational Considerations
@@ -126,29 +127,32 @@ Table of Contents
 1.  Introduction
 
    *Working Draft Note (To Be Removed Before Publication):* _Editor's
-   Copy (v0.6, 2026-12-29) prepared by co-authors Justin D.  Kintzele
+   Copy (v0.7, 2026-12-31) prepared by co-authors Justin D.  Kintzele
    and Anton M. for ICON BoF proponent review ahead of the Tuesday,
    January 5, 2027 planning call (bofreq-wu-icon).  Uses Martin
    Thomson's i-d-template, integrates Anton M.'s MARC contributions and
-   Case 4 replay proof, syncs with Qin Wu's ICON Charter updates (PRs
-   #37/#38/#39/#41/#42), reframes ietf-icon-agent-handover explicitly as
-   generic state-machine validation (I1 pause vs. I2 checkpoint
-   restore), and anchors the IETF 128 end-to-end demo on a network-
-   operations effector (YANG/NETCONF or BGP/ACL remediation with lost-
-   ACK rollback reconciliation) per Section 3.1.2 of [ICON-USE-CASES]._
+   Case 4 replay proof, syncs with Qin Wu's December 31 ICON Charter and
+   BoF Proposal updates (PRs #42/#43/#45/#46/#47 -- including
+   Deliverable 3's protocol-reuse-first scope, explicit AUDIT schema
+   coordination, infrastructure- and operations-focused framing, and
+   alignment with the ICON hub README worked example), reframes ietf-
+   icon-agent-handover explicitly as generic state-machine validation
+   (I1 pause vs. I2 checkpoint restore), and anchors the IETF 128 end-
+   to-end demo on a network-operations effector (YANG/NETCONF or BGP/ACL
+   remediation with lost-ACK rollback reconciliation) per Section 3.1.2
+   of [ICON-USE-CASES]._
 
    Autonomous software agents increasingly construct and execute multi-
    step operational workflows spanning heterogeneous, multi-vendor
    environments.  In managed operational infrastructure -- most notably
-   network operations, security operations, and cloud/AI serving
-   environments -- multi-vendor tooling, strict reliability
-   requirements, and clear operator accountability make static pre-
-   deployment guardrails (such as input/output prompt filtering or one-
-   time session authentication) insufficient once an agent operates over
-   long-running, asynchronous workflows where external system state can
-   drift, tool executions can fail partially, delegated authority can
-   narrow mid-flight, or a misconfigured or compromised agent may ignore
-   cooperative controls.
+   network operations and security operations environments -- multi-
+   vendor tooling, strict reliability requirements, and clear operator
+   accountability make static pre-deployment guardrails (such as input/
+   output prompt filtering or one-time session authentication)
+   insufficient once an agent operates over long-running, asynchronous
+   workflows where external system state can drift, tool executions can
+   fail partially, delegated authority can narrow mid-flight, or a
+   misconfigured or compromised agent may ignore cooperative controls.
 
    Single-vendor SDKs and point-to-point adapters do not solve
    governance across multi-vendor deployments where distinct
@@ -165,11 +169,13 @@ Table of Contents
    modular, on-the-wire supervisory architecture, privacy-preserving
    observability data models, dynamic policy control mechanisms, and
    runtime intervention semantics across trust and management
-   boundaries.  While representative operational use cases drawn from
-   network operations, security operations, and cloud/AI infrastructure
-   management motivate requirements and validate interoperability, the
-   resulting supervisory primitives are intentionally application-
-   neutral.
+   boundaries.  The working group derives requirements and validates
+   interoperability using representative operational use cases --
+   primarily drawn from network operations and security operations --
+   while keeping the resulting observability, policy control, and
+   intervention mechanisms infrastructure- and operations-focused,
+   modular, and reusable across managed operational domains without
+   standardizing the use of AI within specific application domains.
 
    Rather than designing protocol machinery solely on paper, ICON
    proponents built and exercised four independent, zero-dependency
@@ -722,13 +728,16 @@ Table of Contents
    operator uses ICON on live routers and controllers, the IETF 128
    Hackathon follow-on anchors all components onto *Section 3.1.2
    ("Coordination between Network State Rollback and Agent State
-   Rollback") of [ICON-USE-CASES]*. Rather than extending the 4K video
-   handover workload, the IETF 128 workflow swaps the simulated
-   downstream backend to a *YANG/NETCONF or BGP/ACL remediation
-   simulator* matching the network-operations verbs already implemented
-   in control_plane (QUERY_NEIGHBOR, APPLY_RATE_LIMIT, and APPLY_ACL),
-   while retaining ietf-icon-agent-handover as cited state-machine
-   validation for I1 pause versus I2 checkpoint restore.
+   Rollback") of [ICON-USE-CASES]* and directly instantiates the 7-step
+   cross-vendor worked example published in the ICON BoF hub (PR #43:
+   Operator Supervisor, Mediating Gateway/PEP, Agent Runtime, and
+   Rollback Orchestrator / Network Controller).  Rather than extending
+   the 4K video handover workload, the IETF 128 workflow swaps the
+   simulated downstream backend to a *YANG/NETCONF or BGP/ACL
+   remediation simulator* matching the network-operations verbs already
+   implemented in control_plane (QUERY_NEIGHBOR, APPLY_RATE_LIMIT, and
+   APPLY_ACL), while retaining ietf-icon-agent-handover as cited state-
+   machine validation for I1 pause versus I2 checkpoint restore.
 
    In this single end-to-end integration seam joining an AgentOps
    trajectory trace, a MARC decision assertion, a control_plane
@@ -777,7 +786,7 @@ Table of Contents
    protocols, telemetry pipelines, and policy engines already solve the
    problem -- and why single-vendor SDKs or point-to-point adapters are
    insufficient.  Hackathon experience confirmed that ICON MUST reuse --
-   and MUST NOT duplicate -- five established mechanism families,
+   and MUST NOT duplicate -- six established mechanism families,
    defining minimal IETF-standardized governance semantics, profiles/
    bindings, and on-the-wire supervisory interfaces only where cross-
    vendor gaps are demonstrated:
@@ -813,6 +822,22 @@ Table of Contents
    |                 | delegated       | D), or monotonic session     |
    |                 | approval        | collapse upon violation      |
    |                 | tokens.         | (Scenario C).                |
+   +-----------------+-----------------+------------------------------+
+   | *Post-Hoc Audit | Cross-domain    | Post-hoc audit logs do not   |
+   | & Compliance    | post-hoc        | provide continuous runtime   |
+   | Schemas*        | compliance      | supervisory streaming,       |
+   | (AUDIT, SCITT)  | audit record    | behavioral drift detection,  |
+   |                 | formats and     | or active out-of-band        |
+   |                 | transparency    | pause/constrain/rollback     |
+   |                 | logs.           | signaling.  Where            |
+   |                 |                 | authorization-decision       |
+   |                 |                 | records appear in runtime    |
+   |                 |                 | supervisory telemetry, ICON  |
+   |                 |                 | coordinates with AUDIT to    |
+   |                 |                 | reuse or reference their     |
+   |                 |                 | record schema rather than    |
+   |                 |                 | defining a competing audit   |
+   |                 |                 | format.                      |
    +-----------------+-----------------+------------------------------+
    | *Policy         | Expressive      | Policy engines evaluate      |
    | Management      | local policy-   | rules when invoked, but do   |
@@ -1017,6 +1042,13 @@ Table of Contents
       -  *Identity and Authentication:* OAuth 2.0 and WIMSE for workload
          identity and credential issuance.
 
+      -  *Post-Hoc Audit and Transparency Schemas:* Cross-domain
+         compliance audit record formats (AUDIT) and transparency logs
+         (SCITT); where authorization-decision records are carried in
+         runtime supervisory telemetry, ICON coordinates with AUDIT to
+         reuse or reference their record schema rather than defining a
+         competing audit format.
+
       -  *Local Policy Evaluation Engines:* OPA/Rego, Cedar, and NACM
          for domain-local policy authoring and evaluation.
 
@@ -1027,25 +1059,31 @@ Table of Contents
       -  *Explicit Non-Goals:* Internal AI/ML models, prompt formats, or
          proprietary chain-of-thought reasoning; unilateral supervisory
          intervention by an unauthorized external party without explicit
-         trust and delegation; and pervasive monitoring or surveillance
-         of human users, employees, or end-user communications
-         ([RFC7258]).
+         trust and delegation; pervasive monitoring or surveillance of
+         human users, employees, or end-user communications ([RFC7258]);
+         and defining the applicability of AI systems to specific
+         application domains.
 
    *  *Standardize in ICON (Demonstrated Cross-Vendor On-the-Wire
       Surface):*
 
-      -  *Supervisory Signaling Interfaces:* Interoperable on-the-wire
-         semantics for communicating and updating runtime operational
-         constraints (including attenuated capability bounds) and
-         issuing out-of-band supervisory directives across vendor
-         boundaries.
+      -  *Supervisory Control and Intervention Mechanisms (Protocol-
+         Reuse-First):* Interoperable on-the-wire semantics for
+         communicating and updating runtime operational constraints
+         (including attenuated capability bounds) and issuing out-of-
+         band supervisory directives across vendor boundaries -- reusing
+         existing protocol mechanisms where possible and defining
+         extensions or new protocol elements only where interoperability
+         gaps are demonstrated.
 
       -  *Privacy-Preserving Trajectory & Observability Data Models
-         (with OTel/AAIF Profiles & Bindings):* Common schemas
+         (with OTel/AAIF Bindings and AUDIT Alignment):* Common schemas
          separating agent-emitted uncertainty/decision assertions (MARC)
          from independent execution trajectories (agentops) and non-
          agent-editable enforcement records (control_plane), including
-         per-check attempt/result status and data minimization.
+         per-check attempt/result status, data minimization, and reuse/
+         referencing of AUDIT authorization-decision schemas where
+         applicable.
 
       -  *Runtime Intervention Primitives & Outcome Receipts:*
          Standardized state transitions declaring explicit *Target*,
@@ -1057,81 +1095,84 @@ Table of Contents
 7.2.  Mapping Hackathon Implementations to Proposed ICON Charter
       Deliverables
 
-   +==================+==========================+=====================+
-   |ICON Charter Scope|Validating Hackathon      |Demonstrated Evidence|
-   |/ Deliverable     |Implementation(s)         |& Coverage           |
-   +==================+==========================+=====================+
-   |*Scope 1 /        |All four prototypes       |End-to-end           |
-   |Deliverable 1:*   |(agentops, MARC,          |4-component          |
-   |Architecture      |control_plane, ietf-icon- |composition          |
-   |(Informational -- |agent-handover); IETF 128 |separating telemetry/|
-   |Supervisory &     |target: NETCONF/ACL       |proposals (agentops, |
-   |Enforcement       |effector per              |MARC) from           |
-   |Planes, non-      |[ICON-USE-CASES]          |deterministic        |
-   |cooperative threat|Section 3.1.2             |enforcement          |
-   |model, trust      |                          |(control_plane) and  |
-   |boundaries;       |                          |domain actuation/    |
-   |measurable        |                          |intervention.        |
-   |criteria:         |                          |                     |
-   |observation       |                          |                     |
-   |completeness,     |                          |                     |
-   |bounded           |                          |                     |
-   |intervention      |                          |                     |
-   |latency, outcome  |                          |                     |
-   |confirmation)     |                          |                     |
-   +------------------+--------------------------+---------------------+
-   |*Scope 2 /        |agentops (PR #9) + MARC   |Normalized           |
-   |Deliverable 2:*   |(draft-c4tz-marc) +       |events.json /        |
-   |Agent             |control_plane audit       |evidence.json,       |
-   |Observability Data|records                   |prefix-only anomaly  |
-   |Model (Standards  |                          |detection (9         |
-   |Track -- privacy- |                          |scenarios, 5/6       |
-   |preserving schema |                          |diagnosed + 1        |
-   |+ OTel/AAIF       |                          |abstention), typed   |
-   |bindings; per-    |                          |5-axis MARC-Core     |
-   |action authz      |                          |uncertainty metadata,|
-   |decision records  |                          |refusal-parity audit |
-   |including whether |                          |logs, and Case 4     |
-   |each check was    |                          |ed25519.verify not   |
-   |attempted and its |                          |reached vs. unknown  |
-   |result)           |                          |proof.               |
-   +------------------+--------------------------+---------------------+
-   |*Scope 3 & 4 /    |control_plane (PR #10 & PR|5-tuple exact-action |
-   |Deliverable 3:*   |#12) + ietf-icon-agent-   |Receipt-v1 (CBOR/    |
-   |Agent Control and |handover (PR #11, state-  |Ed25519) over        |
-   |Runtime           |machine validation)       |QUERY_NEIGHBOR /     |
-   |Intervention      |                          |APPLY_RATE_LIMIT /   |
-   |Protocol          |                          |APPLY_ACL, dual-     |
-   |(Standards Track  |                          |custody              |
-   |-- on-the-wire    |                          |CRITICAL_IRREVERSIBLE|
-   |constraint        |                          |quorum, monotonic    |
-   |updates,          |                          |TriggerLockGate      |
-   |pause/resume/     |                          |(32/32 PASS incl.    |
-   |terminate,        |                          |MARC Case 4 bypass   |
-   |checkpoint/       |                          |catch), and separate |
-   |recovery, outcome |                          |pre-effect control   |
-   |reporting)        |                          |(allow/refuse/H1) vs.|
-   |                  |                          |runtime interventions|
-   |                  |                          |(I1 pause, I2        |
-   |                  |                          |rollback releasing   |
-   |                  |                          |D16/D19 reservation, |
-   |                  |                          |I3 correction).      |
-   +------------------+--------------------------+---------------------+
-   |*Deliverable 4:*  |control_plane + handover +|Zero-LLM out-of-band |
-   |Operational,      |agentops safety/limits    |enforcement boundary,|
-   |Privacy, and      |logs                      |secrets_in_trace=0   |
-   |Security          |                          |redaction limits,    |
-   |Considerations for|                          |abstention on missing|
-   |Agent Oversight   |                          |evidence (1/6),      |
-   |(Informational -- |                          |partial/in-flight    |
-   |human-on-the-loop |                          |downstream failure   |
-   |escalation,       |                          |handling (I2),       |
-   |partial/in-flight |                          |restart-safe nonce   |
-   |tools, anti-      |                          |persistence, and     |
-   |surveillance,     |                          |clock-skew guidance. |
-   |control-channel   |                          |                     |
-   |security)         |                          |                     |
-   +------------------+--------------------------+---------------------+
+   +=====================+===================+=========================+
+   | ICON Charter Scope  | Validating        | Demonstrated Evidence   |
+   | / Deliverable       | Hackathon         | & Coverage              |
+   |                     | Implementation(s) |                         |
+   +=====================+===================+=========================+
+   | *Scope 1 /          | All four          | End-to-end              |
+   | Deliverable 1:*     | prototypes        | 4-component             |
+   | Architecture        | (agentops, MARC,  | composition             |
+   | (Informational --   | control_plane,    | separating telemetry/   |
+   | Supervisory &       | ietf-icon-agent-  | proposals (agentops,    |
+   | Enforcement Planes, | handover); IETF   | MARC) from              |
+   | non-cooperative     | 128 target:       | deterministic           |
+   | threat model, trust | NETCONF/ACL       | enforcement             |
+   | boundaries;         | effector per      | (control_plane) and     |
+   | measurable          | [ICON-USE-CASES]  | domain actuation/       |
+   | criteria:           | Section 3.1.2     | intervention.           |
+   | observation         |                   |                         |
+   | completeness,       |                   |                         |
+   | bounded             |                   |                         |
+   | intervention        |                   |                         |
+   | latency, outcome    |                   |                         |
+   | confirmation)       |                   |                         |
+   +---------------------+-------------------+-------------------------+
+   | *Scope 2 /          | agentops (PR #9)  | Normalized              |
+   | Deliverable 2:*     | + MARC (draft-    | events.json /           |
+   | Agent Observability | c4tz-marc) +      | evidence.json,          |
+   | Data Model          | control_plane     | prefix-only anomaly     |
+   | (Standards Track -- | audit records     | detection (9            |
+   | privacy-preserving  |                   | scenarios, 5/6          |
+   | schema + OTel/AAIF  |                   | diagnosed + 1           |
+   | bindings; per-      |                   | abstention), typed      |
+   | action authz        |                   | 5-axis MARC-Core        |
+   | decision records    |                   | uncertainty metadata,   |
+   | including whether   |                   | refusal-parity audit    |
+   | each check was      |                   | logs, and Case 4        |
+   | attempted and its   |                   | ed25519.verify not      |
+   | result; coordinates |                   | reached vs. unknown     |
+   | with AUDIT to       |                   | proof.                  |
+   | reuse/reference     |                   |                         |
+   | audit schemas where |                   |                         |
+   | applicable)         |                   |                         |
+   +---------------------+-------------------+-------------------------+
+   | *Scope 3 & 4 /      | control_plane (PR | 5-tuple exact-action    |
+   | Deliverable 3:*     | #10 & PR #12) +   | Receipt-v1 (CBOR/       |
+   | Agent Control and   | ietf-icon-agent-  | Ed25519) over           |
+   | Runtime             | handover (PR #11, | QUERY_NEIGHBOR /        |
+   | Intervention        | state-machine     | APPLY_RATE_LIMIT /      |
+   | Mechanisms          | validation)       | APPLY_ACL, dual-        |
+   | (Standards Track -- |                   | custody                 |
+   | protocol-reuse-     |                   | CRITICAL_IRREVERSIBLE   |
+   | first; on-the-wire  |                   | quorum, monotonic       |
+   | constraint updates, |                   | TriggerLockGate         |
+   | pause/resume/       |                   | (32/32 PASS incl.       |
+   | terminate,          |                   | MARC Case 4 bypass      |
+   | checkpoint/         |                   | catch), and separate    |
+   | recovery, outcome   |                   | pre-effect control      |
+   | reporting)          |                   | (allow/refuse/H1) vs.   |
+   |                     |                   | runtime interventions   |
+   |                     |                   | (I1 pause, I2           |
+   |                     |                   | rollback releasing      |
+   |                     |                   | D16/D19 reservation,    |
+   |                     |                   | I3 correction).         |
+   +---------------------+-------------------+-------------------------+
+   | *Deliverable 4:*    | control_plane +   | Zero-LLM out-of-band    |
+   | Operational,        | handover +        | enforcement boundary,   |
+   | Privacy, and        | agentops safety/  | secrets_in_trace=0      |
+   | Security            | limits logs       | redaction limits,       |
+   | Considerations for  |                   | abstention on missing   |
+   | Agent Oversight     |                   | evidence (1/6),         |
+   | (Informational --   |                   | partial/in-flight       |
+   | human-on-the-loop   |                   | downstream failure      |
+   | escalation,         |                   | handling (I2),          |
+   | partial/in-flight   |                   | restart-safe nonce      |
+   | tools, anti-        |                   | persistence, and        |
+   | surveillance,       |                   | clock-skew guidance.    |
+   | control-channel     |                   |                         |
+   | security)           |                   |                         |
+   +---------------------+-------------------+-------------------------+
 
      Table 4: Mapping IETF 127 Hackathon Running Code to Proposed ICON
                             Charter Deliverables
@@ -1167,9 +1208,12 @@ Table of Contents
    identifier alone provides no integrity or completeness guarantee, and
    implementations that do not emit MARC assertions can still report all
    independently observed requests and checks while adhering to data
-   minimization and OTel/AAIF correlation bindings.
+   minimization, OTel/AAIF correlation bindings, and coordination with
+   AUDIT to reuse or reference post-hoc authorization-decision schemas
+   where applicable while focusing ICON on real-time supervisory
+   streaming and operational correlation.
 
-7.2.3.  Deliverable 3: Agent Control and Runtime Intervention Protocol
+7.2.3.  Deliverable 3: Agent Control and Runtime Intervention Mechanisms
         (Scopes 3 and 4)
 
    *  *Scope 3 (Dynamic Operational Constraints):* Cases 2 and 4
@@ -1322,12 +1366,12 @@ Table of Contents
 
    [I-D.wnd-opsawg-icon-ps]
               Wu, Q., Ceccarelli, D., Li, Z., Contreras, L. M., and D.
-              King, "Problem Statement for Autonomous Agent
-              Observability, Intervention and Control (I&C) in Multi-
-              Agent Autonomous Networks", Work in Progress, Internet-
-              Draft, draft-wnd-opsawg-icon-ps-02, 16 November 2026,
+              King, "Problem Statement for Networked Autonomous Agent
+              Intervention, Control and Observability in Multi-Agent
+              Operational Environments", Work in Progress, Internet-
+              Draft, draft-wnd-opsawg-icon-ps-03, 31 December 2026,
               <https://datatracker.ietf.org/doc/html/draft-wnd-opsawg-
-              icon-ps-02>.
+              icon-ps-03>.
 
    [ICON-USE-CASES]
               Zhou, C., Rokui, R., King, D., Jin, M., Prabhu, S., and J.
@@ -1378,9 +1422,10 @@ Appendix A.  Mapping to ICON BoF Agenda (Hackathon Findings Slot)
 
    3.  *Slide 3 -- What Existing Mechanisms Already Provide (and Why
        SDKs Are Not Enough):* Telemetry profiles/bindings (OTel/AAIF),
-       AuthN/AuthZ (OAuth/WIMSE), Policy Engines (OPA/Rego, Cedar),
-       Device Config (NETCONF/YANG), Cooperative Agent Messaging
-       (AGENTPROTO/A2A/MCP) vs. cross-vendor on-the-wire governance.
+       AuthN/AuthZ (OAuth/WIMSE), Post-Hoc Audit Schemas (AUDIT/SCITT),
+       Policy Engines (OPA/Rego, Cedar), Device Config (NETCONF/YANG),
+       Cooperative Agent Messaging (AGENTPROTO/A2A/MCP) vs. cross-vendor
+       on-the-wire governance.
 
    4.  *Slide 4 -- Five Concrete Interop Gaps Discovered in Running
        Code:* Independent non-agent-editable evidence + per-check
@@ -1392,11 +1437,13 @@ Appendix A.  Mapping to ICON BoF Agenda (Hackathon Findings Slot)
 
    5.  *Slide 5 -- Reusability Boundary, Charter Mapping, & IETF 128
        Network Effector Target:* Crisp Reuse As-Is vs. Standardize in
-       ICON split (aligned with PRs #37/#38/#39/#41/#42 and [RFC7258]),
-       Table 4 mapping to Deliverables 1--4, and the IETF 128 E2E demo
-       anchored on [ICON-USE-CASES] Section 3.1.2 (authorized APPLY_ACL
-       with lost ACK -> coordinated agent checkpoint rollback +
-       independent network state verification).
+       ICON split (aligned with PRs #42/#43/#45/#46/#47, AUDIT
+       coordination, protocol-reuse-first Deliverable 3 Mechanisms, and
+       [RFC7258]), Table 4 mapping to Deliverables 1--4, and the IETF
+       128 E2E demo anchored on [ICON-USE-CASES] Section 3.1.2 and the
+       ICON hub README.md worked example (authorized APPLY_ACL with lost
+       ACK -> coordinated agent checkpoint rollback + independent
+       network state verification).
 
 Appendix B.  Verified Hackathon Code and Fixture References
 
@@ -1413,9 +1460,14 @@ Appendix B.  Verified Hackathon Code and Fixture References
       Control/blob/f3a1e5e129b448be3389f6f90cc4e21572c8af47/Hackathon/IETF%20127/running%20code/
       control_plane/tests/test_marc_lifecycle.py
 
-   *  *ICON Draft Charter Proposal (Baseline & IAB Review PR #41):*
+   *  *ICON Draft Charter Proposal (Dec 31 Updated Baseline, PR #47):*
       https://github.com/billwuqin/Agent-Observability-Intervention-
       Control/blob/main/ICON-Draft-Charter-Proposal.md
+
+   *  *ICON Cross-Vendor Worked Example & FAQ (PR #43):*
+      https://github.com/billwuqin/Agent-Observability-Intervention-
+      Control/blob/main/README.md#worked-example-to-show-the-
+      interoperability-gap-against-agentproto-audit-wimse-and-oauth
 
    *  *ICON Use Cases Editor's Copy (Section 3.1.2 Coordinated
       Rollback):* https://billwuqin.github.io/ICON-Use-Case/draft-king-
@@ -1426,12 +1478,12 @@ Appendix B.  Verified Hackathon Code and Fixture References
 
 Acknowledgments
 
-   The authors thank Qin Wu, Daniel King, Dhruv Dhody, Adrian Farrel,
-   Giuseppe Fioccola, Arashmid Akhavain, Hesham Moussa, Shailesh Prabhu,
-   Swamynathan B, Parisa Foroughi, Laurent Ciavaglia, Daniele
-   Ceccarelli, Reza Rokui, Diego R.  Lopez, Luis M.  Contreras,
-   Zhenqiang Li, Cheng Zhou, Danyang Chen, Zhao Jing, Venkat Chintha,
-   and Hesham ElBakoury for reviews, discussions, and Hackathon
+   The authors thank Qin Wu, Daniel King, Mahesh Jethanandani, Dhruv
+   Dhody, Adrian Farrel, Giuseppe Fioccola, Arashmid Akhavain, Hesham
+   Moussa, Shailesh Prabhu, Swamynathan B, Parisa Foroughi, Laurent
+   Ciavaglia, Daniele Ceccarelli, Reza Rokui, Diego R.  Lopez, Luis M.
+   Contreras, Zhenqiang Li, Cheng Zhou, Danyang Chen, Zhao Jing, Venkat
+   Chintha, and Hesham ElBakoury for reviews, discussions, and Hackathon
    collaboration across the ICON community, as well as the authors of
    the IETF 127 agentops and ietf-icon-agent-handover prototypes whose
    open-source running code anchored these findings.
